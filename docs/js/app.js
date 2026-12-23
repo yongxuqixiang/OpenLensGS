@@ -1,6 +1,6 @@
 // OpenLensGS Pure-Browser WebGL2 App Controller
 import { LENS_BY_ID, LENS_CATALOG, LensLibrary } from "./lenses.js";
-import { buildLookAtViewMat, createProceduralBokehBench, parsePlyBuffer, parseSplatBuffer } from "./loaders.js";
+import { buildLookAtViewMat, createProceduralBokehBench, maybeGunzipBuffer, parsePlyBuffer, parseSplatBuffer } from "./loaders.js";
 import { OpenLensWebGL2Renderer } from "./renderer.js";
 
 const $ = (id) => document.getElementById(id);
@@ -44,7 +44,7 @@ function rotateAroundAxis(v, axis, rad) {
 }
 
 const state = {
-  sceneId: "bonsai",
+  sceneId: "o_statuary",
   width: 1280,
   height: 720,
   tier: "balanced",
@@ -246,13 +246,13 @@ function activateScene(scene) {
   state.panY = 0;
   state.focusDepth = scene.defaultFocusDepth;
   state.focalMm = scene.focalMm || 50.0;
-  state.exposureEv = 0.0;
+  state.exposureEv = scene.exposure ? Math.log2(scene.exposure) : 0.0;
   if (scene.defaultLens && LENS_BY_ID[scene.defaultLens]) {
     state.lensId = scene.defaultLens;
     state.fNumber = scene.defaultFNumber || LENS_BY_ID[scene.defaultLens].default_f;
     state.irisBlades = LENS_BY_ID[scene.defaultLens].default_blades;
   }
-  $("slExp").value = "0";
+  $("slExp").value = state.exposureEv.toFixed(2);
   $("hudGs").textContent = `${(scene.count / 1000).toFixed(0)}k`;
   $("sceneMeta").textContent = `${(scene.count / 1000).toFixed(0)}k · ${scene.isLinearHdr ? "HDR" : "LDR"}`;
   renderer.uploadScene(scene);
@@ -295,9 +295,10 @@ async function loadSceneById(id) {
   const entry = manifestScenes.find((s) => s.id === id);
   if (!entry) return;
   try {
-    const buf = await fetchWithProgress(`./scenes/${entry.file}`, entry.title);
-    showLoading(`Uploading ${entry.title}…`, "Uploading Gaussians to GPU textures", 94);
+    const rawBuf = await fetchWithProgress(`./scenes/${entry.file}`, entry.title);
+    showLoading(`Decompressing ${entry.title}…`, "Parsing .splat & uploading GPU textures", 92);
     await new Promise((r) => setTimeout(r, 15));
+    const buf = await maybeGunzipBuffer(rawBuf, entry.file);
     const scene = parseSplatBuffer(buf, entry);
     sceneCache.set(id, scene);
     activateScene(scene);
@@ -313,15 +314,17 @@ async function loadSceneById(id) {
 async function handleUserFile(file) {
   const name = file.name || "custom_scene";
   const lower = name.toLowerCase();
-  if (!lower.endsWith(".ply") && !lower.endsWith(".splat")) {
-    showToast("Please drop a .ply or .splat file", 3200);
+  const isSplat = lower.endsWith(".splat") || lower.endsWith(".splat.gz");
+  if (!lower.endsWith(".ply") && !isSplat) {
+    showToast("Please drop a .ply, .splat, or .splat.gz file", 3200);
     return;
   }
   try {
     showLoading(`Parsing ${name}…`, `${(file.size / 1e6).toFixed(1)} MB · 100% local in browser`, 45);
     await new Promise((r) => setTimeout(r, 15));
-    const buf = await file.arrayBuffer();
-    const scene = lower.endsWith(".splat")
+    const rawBuf = await file.arrayBuffer();
+    const buf = await maybeGunzipBuffer(rawBuf, name);
+    const scene = isSplat
       ? parseSplatBuffer(buf, { id: `user_${Date.now()}`, title: name })
       : parsePlyBuffer(buf, name);
     hideLoading();

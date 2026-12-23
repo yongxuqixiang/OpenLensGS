@@ -7,7 +7,21 @@
 
 const _C0 = 0.28209479177387814;
 export const TEX_WIDTH = 2048;
-export const MAX_WEB_SPLATS = 400000;
+export const MAX_WEB_SPLATS = 480000;
+
+export async function maybeGunzipBuffer(buffer, nameOrUrl = "") {
+  const bytes = new Uint8Array(buffer);
+  const hasGzipMagic = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  if (!hasGzipMagic && !String(nameOrUrl).toLowerCase().endsWith(".gz")) {
+    return buffer;
+  }
+  if (typeof DecompressionStream === "undefined") {
+    throw new Error("Browser does not support DecompressionStream('gzip').");
+  }
+  const ds = new DecompressionStream("gzip");
+  const stream = new Blob([buffer]).stream().pipeThrough(ds);
+  return await new Response(stream).arrayBuffer();
+}
 
 function mulberry32(seed) {
   let a = seed >>> 0;

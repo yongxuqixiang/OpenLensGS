@@ -1,107 +1,113 @@
 {
-  "version": 2,
-  "format": "splat32",
+  "version": 3,
+  "format": "splat32_gzip",
   "scenes": [
     {
-      "id": "bonsai",
-      "title": "Mip-NeRF 360 \u00b7 Bonsai",
-      "subtitle": "Real Indoor 3DGS (220k \u00b7 top 18%)",
-      "file": "bonsai_220k.splat",
-      "num_splats": 220000,
-      "source_splats": 930362,
-      "size_mb": 6.71,
+      "id": "o_statuary",
+      "title": "360\u00b0 Town Square \u00b7 Statuary",
+      "subtitle": "Explicit Panorama 3DGS (350k SH3 \u00b7 1.00\u00d7)",
+      "file": "o_statuary_350k.splat.gz",
+      "compressed": "gzip",
+      "num_splats": 350000,
+      "source_splats": 576140,
+      "size_mb": 10.29,
+      "raw_mb": 10.68,
+      "is_linear_hdr": false,
+      "default_lens": "canon_ef50_f18",
+      "default_f_number": 1.8,
+      "focal_mm": 36.0,
+      "eye": [
+        5.1649,
+        1.337,
+        7.0216
+      ],
+      "target": [
+        0.2701,
+        1.5277,
+        1.5966
+      ],
+      "up": [
+        -0.2958,
+        -0.9412,
+        0.1633
+      ],
+      "orbit_radius": 7.3093,
+      "default_focus_depth": 7.3093,
+      "focus_min": 1.1696,
+      "focus_max": 36.0,
+      "scene_to_mm": 273.62,
+      "exposure": 1.0
+    },
+    {
+      "id": "o_lion",
+      "title": "360\u00b0 Gothic Courtyard \u00b7 Lion",
+      "subtitle": "Explicit Panorama 3DGS (350k SH3 \u00b7 28.9 dB)",
+      "file": "o_lion_350k.splat.gz",
+      "compressed": "gzip",
+      "num_splats": 350000,
+      "source_splats": 579627,
+      "size_mb": 10.23,
+      "raw_mb": 10.68,
       "is_linear_hdr": false,
       "default_lens": "canon_ef50_f18",
       "default_f_number": 1.8,
       "focal_mm": 35.0,
       "eye": [
-        -3.7212,
-        1.9831,
-        -0.2942
+        6.6974,
+        4.9916,
+        -1.479
       ],
       "target": [
-        0.1221,
-        1.4035,
-        1.9459
+        2.9125,
+        1.9388,
+        -2.2602
       ],
       "up": [
-        0.2393,
-        -0.7581,
-        -0.6067
+        0.489,
+        -0.7587,
+        0.4304
       ],
-      "orbit_radius": 4.4861,
-      "default_focus_depth": 4.3509,
-      "focus_min": 0.5803,
-      "focus_max": 14.6073,
-      "scene_to_mm": 459.68,
-      "exposure": 1.0
+      "orbit_radius": 4.925,
+      "default_focus_depth": 4.925,
+      "focus_min": 0.7644,
+      "focus_max": 36.0,
+      "scene_to_mm": 406.09,
+      "exposure": 1.35
     },
     {
-      "id": "counter",
-      "title": "Mip-NeRF 360 \u00b7 Counter",
-      "subtitle": "Real Kitchen 3DGS (220k \u00b7 top 18%)",
-      "file": "counter_220k.splat",
-      "num_splats": 220000,
-      "source_splats": 944419,
-      "size_mb": 6.71,
+      "id": "nsk_park",
+      "title": "360\u00b0 Lakeside Park \u00b7 Skyline",
+      "subtitle": "Explicit Panorama 3DGS (350k SH3 \u00b7 30.4 dB)",
+      "file": "nsk_park_350k.splat.gz",
+      "compressed": "gzip",
+      "num_splats": 350000,
+      "source_splats": 584265,
+      "size_mb": 10.27,
+      "raw_mb": 10.68,
       "is_linear_hdr": false,
       "default_lens": "canon_ef50_f18",
       "default_f_number": 1.8,
-      "focal_mm": 42.0,
+      "focal_mm": 34.0,
       "eye": [
-        2.86,
-        1.5213,
-        -0.6913
+        -0.4875,
+        0.1167,
+        -7.2428
       ],
       "target": [
-        0.4522,
-        2.0647,
-        1.5116
+        7.0334,
+        0.0641,
+        -4.574
       ],
       "up": [
-        -0.4223,
-        -0.8724,
-        -0.2463
+        -0.002,
+        -0.9999,
+        -0.014
       ],
-      "orbit_radius": 3.3084,
-      "default_focus_depth": 2.738,
-      "focus_min": 0.8265,
-      "focus_max": 6.1649,
-      "scene_to_mm": 730.46,
-      "exposure": 1.0
-    },
-    {
-      "id": "garden",
-      "title": "Mip-NeRF 360 \u00b7 Garden",
-      "subtitle": "Real Outdoor 3DGS (200k frustum-pruned)",
-      "file": "garden_200k.splat",
-      "num_splats": 200000,
-      "source_splats": 3729377,
-      "size_mb": 6.1,
-      "is_linear_hdr": false,
-      "default_lens": "canon_ef50_f18",
-      "default_f_number": 1.8,
-      "focal_mm": 35.0,
-      "eye": [
-        0.3251,
-        2.9958,
-        -3.2254
-      ],
-      "target": [
-        0.3042,
-        1.6072,
-        1.3474
-      ],
-      "up": [
-        0.0106,
-        -0.9568,
-        -0.2905
-      ],
-      "orbit_radius": 4.779,
-      "default_focus_depth": 4.3655,
-      "focus_min": 0.5176,
-      "focus_max": 12.5264,
-      "scene_to_mm": 458.14,
+      "orbit_radius": 7.9805,
+      "default_focus_depth": 7.9805,
+      "focus_min": 0.5,
+      "focus_max": 25.5377,
+      "scene_to_mm": 250.61,
       "exposure": 1.0
     }
   ]
