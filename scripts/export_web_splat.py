@@ -328,8 +328,9 @@ def export_pano_scene(
 
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--pano-root", type=Path, required=True, help="Root folder containing rar_rounding/ and pano360/ explicit 30k runs")
     ap.add_argument("--out-dir", type=Path, default=Path("docs/scenes"))
-    ap.add_argument("--max-splats", type=int, default=400000)
+    ap.add_argument("--max-splats", type=int, default=350000)
     args = ap.parse_args()
 
     eng = None
@@ -341,7 +342,7 @@ def main() -> None:
     except Exception as exc:
         print(f"[export] Probe skipped ({exc})")
 
-    pano_root = Path("/mnt/disk/yongqi/panoray_outdoor/runs/main_table_v2/ours")
+    pano_root = args.pano_root
     scenes: List[Dict[str, Any]] = [
         export_pano_scene(
             scene_id="o_statuary",
