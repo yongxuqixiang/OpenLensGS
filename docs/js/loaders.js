@@ -277,9 +277,9 @@ export function parseSplatBuffer(buffer, meta = {}) {
     xyz[i * 3 + 1] = f32[fBase + 1];
     xyz[i * 3 + 2] = f32[fBase + 2];
 
-    scales[i * 3 + 0] = Math.max(1e-5, Math.min(f32[fBase + 3], 10.0));
-    scales[i * 3 + 1] = Math.max(1e-5, Math.min(f32[fBase + 4], 10.0));
-    scales[i * 3 + 2] = Math.max(1e-5, Math.min(f32[fBase + 5], 10.0));
+    scales[i * 3 + 0] = Math.max(1e-5, Math.min(f32[fBase + 3], 1e4));
+    scales[i * 3 + 1] = Math.max(1e-5, Math.min(f32[fBase + 4], 1e4));
+    scales[i * 3 + 2] = Math.max(1e-5, Math.min(f32[fBase + 5], 1e4));
 
     rgb[i * 3 + 0] = u8[bBase + 24] / 255.0;
     rgb[i * 3 + 1] = u8[bBase + 25] / 255.0;
@@ -487,10 +487,10 @@ export function parsePlyBuffer(buffer, name = "Dropped PLY") {
       }
 
       if (hasS0) {
-        const s0 = Math.exp(Math.max(-16, Math.min(6, readPlyProp(view, base + pMap.scale_0.offset, pMap.scale_0.type))));
-        const s1 = Math.exp(Math.max(-16, Math.min(6, readPlyProp(view, base + pMap.scale_1.offset, pMap.scale_1.type))));
+        const s0 = Math.exp(Math.max(-16, Math.min(9, readPlyProp(view, base + pMap.scale_0.offset, pMap.scale_0.type))));
+        const s1 = Math.exp(Math.max(-16, Math.min(9, readPlyProp(view, base + pMap.scale_1.offset, pMap.scale_1.type))));
         const s2 = hasS2
-          ? Math.exp(Math.max(-16, Math.min(6, readPlyProp(view, base + pMap.scale_2.offset, pMap.scale_2.type))))
+          ? Math.exp(Math.max(-16, Math.min(9, readPlyProp(view, base + pMap.scale_2.offset, pMap.scale_2.type))))
           : Math.max(1e-5, Math.min(s0, s1) * 0.05);
         scales[outCount * 3 + 0] = s0; scales[outCount * 3 + 1] = s1; scales[outCount * 3 + 2] = s2;
       } else {
@@ -543,9 +543,9 @@ export function parsePlyBuffer(buffer, name = "Dropped PLY") {
         rgb[outCount * 3 + 2] = Math.max(0, Math.min(1, b));
       }
       if (is0 >= 0 && is1 >= 0) {
-        const s0 = Math.exp(Math.max(-16, Math.min(6, parseFloat(cols[is0]))));
-        const s1 = Math.exp(Math.max(-16, Math.min(6, parseFloat(cols[is1]))));
-        const s2 = is2 >= 0 ? Math.exp(Math.max(-16, Math.min(6, parseFloat(cols[is2])))) : Math.max(1e-5, Math.min(s0, s1) * 0.05);
+        const s0 = Math.exp(Math.max(-16, Math.min(9, parseFloat(cols[is0]))));
+        const s1 = Math.exp(Math.max(-16, Math.min(9, parseFloat(cols[is1]))));
+        const s2 = is2 >= 0 ? Math.exp(Math.max(-16, Math.min(9, parseFloat(cols[is2])))) : Math.max(1e-5, Math.min(s0, s1) * 0.05);
         scales[outCount * 3 + 0] = s0; scales[outCount * 3 + 1] = s1; scales[outCount * 3 + 2] = s2;
       } else {
         scales[outCount * 3 + 0] = 0.025; scales[outCount * 3 + 1] = 0.025; scales[outCount * 3 + 2] = 0.025;

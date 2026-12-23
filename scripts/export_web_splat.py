@@ -326,11 +326,215 @@ def export_pano_scene(
     }
 
 
+def export_mcmc_indoor_scene(
+    *,
+    scene_id: str,
+    title: str,
+    subtitle: str,
+    ckpt_path: Path,
+    colmap_dir: Path,
+    out_path: Path,
+    cam_index: int,
+    dpitch_deg: float = 0.0,
+    dyaw_deg: float = 0.0,
+    pull_back: float = 0.0,
+    focal_mm: float = 34.0,
+    max_splats: int = 380000,
+    default_lens: str = "canon_ef50_f18",
+    default_f_number: float = 1.8,
+    probe_uv: Tuple[float, float] = (0.50, 0.50),
+    exposure: float = 1.0,
+    eng: Any = None,
+) -> Dict[str, Any]:
+    """Export a gsplat 3DGS-MCMC indoor checkpoint (`ckpt_29999_rank0.pt`) to `.splat.gz`."""
+    import torch
+    from datasets.colmap import Parser
+
+    print(f"[export] Loading MCMC indoor scene {scene_id} from {ckpt_path.name} ...")
+    parser = Parser(data_dir=str(colmap_dir), factor=1, normalize=True, test_every=8)
+    c2ws = parser.camtoworlds
+    up_g = np.mean([-c[:3, 1] for c in c2ws], axis=0).astype(np.float64)
+    up_g /= max(np.linalg.norm(up_g), 1e-8)
+
+    ck = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
+    sp = ck["splats"]
+    xyz = sp["means"].detach().float().numpy().astype(np.float32)
+    scales = np.exp(np.clip(sp["scales"].detach().float().numpy(), -16.0, 9.0)).astype(np.float32)
+    quats = sp["quats"].detach().float().numpy().astype(np.float32)
+    qn = np.linalg.norm(quats, axis=1, keepdims=True)
+    bad = qn[:, 0] < 1e-8
+    if np.any(bad):
+        quats[bad] = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+        qn[bad] = 1.0
+    quats = (quats / qn).astype(np.float32)
+    op_raw = sp["opacities"].detach().float().numpy().reshape(-1)
+    op_lin = (1.0 / (1.0 + np.exp(-np.clip(op_raw, -30.0, 30.0)))).astype(np.float32)
+    sh0 = sp["sh0"].detach().float().numpy().astype(np.float32)
+    shN = sp["shN"].detach().float().numpy().astype(np.float32)
+    shs = np.concatenate([sh0, shN], axis=1)
+    sh_deg = int(round(math.sqrt(shs.shape[1]) - 1))
+    n_orig = int(xyz.shape[0])
+
+    ci = max(0, min(len(c2ws) - 1, cam_index))
+    c2w = c2ws[ci]
+    eye = c2w[:3, 3].astype(np.float64)
+    fwd = c2w[:3, 2].astype(np.float64)
+    cam_up0 = -c2w[:3, 1].astype(np.float64)
+    fwd /= max(np.linalg.norm(fwd), 1e-8)
+    cam_up0 /= max(np.linalg.norm(cam_up0), 1e-8)
+    right = np.cross(fwd, cam_up0)
+    right /= max(np.linalg.norm(right), 1e-8)
+
+    if abs(dyaw_deg) > 1e-4:
+        yrad = math.radians(dyaw_deg)
+        fwd = math.cos(yrad) * fwd + math.sin(yrad) * right
+        fwd /= max(np.linalg.norm(fwd), 1e-8)
+        right = np.cross(fwd, cam_up0)
+        right /= max(np.linalg.norm(right), 1e-8)
+    if abs(dpitch_deg) > 1e-4:
+        prad = math.radians(dpitch_deg)
+        fwd = math.cos(prad) * fwd + math.sin(prad) * cam_up0
+        fwd /= max(np.linalg.norm(fwd), 1e-8)
+    if abs(pull_back) > 1e-4:
+        eye = eye - fwd * pull_back
+
+    cam_hero = Camera.look_at(eye=eye, target=eye + fwd * 2.5, up=up_g, width=1280, height=720, focal_mm=focal_mm)
+    R = cam_hero.world_to_cam[:3, :3]
+    t = cam_hero.world_to_cam[:3, 3]
+    f_px = 1280.0 * (focal_mm / 36.0)
+
+    finite = (
+        np.isfinite(xyz).all(axis=1)
+        & np.isfinite(scales).all(axis=1)
+        & np.isfinite(quats).all(axis=1)
+        & np.isfinite(op_lin)
+        & np.isfinite(shs[:, 0, :]).all(axis=1)
+        & (op_lin > 0.035)
+    )
+    geom_s = np.cbrt(np.maximum(scales[:, 0] * scales[:, 1] * scales[:, 2], 1e-18))
+    dist_eye = np.linalg.norm(xyz - eye[None, :].astype(np.float32), axis=1)
+    valid = finite & (dist_eye >= 0.08)
+    v_idx = np.nonzero(valid)[0]
+
+    p_v = xyz[v_idx]
+    z_v = p_v @ R[2] + t[2]
+    x_v = p_v @ R[0] + t[0]
+    y_v = p_v @ R[1] + t[1]
+    in_front = z_v > 0.08
+    inv_z = np.where(in_front, 1.0 / np.maximum(z_v, 0.08), 0.0)
+    u_px = f_px * (x_v * inv_z) + 640.0
+    v_px = f_px * (y_v * inv_z) + 360.0
+    in_frame = in_front & (u_px >= -200.0) & (u_px <= 1480.0) & (v_px >= -160.0) & (v_px <= 880.0)
+
+    frustum_w = np.where(in_frame, 1.0, 0.35)
+    proj_r = np.minimum(geom_s[v_idx] * f_px / np.maximum(dist_eye[v_idx], 0.2), 36.0)
+    score = op_lin[v_idx] * np.power(np.maximum(proj_r, 0.05), 0.72) * frustum_w
+
+    n_keep = min(int(max_splats), int(v_idx.shape[0]))
+    if n_keep < v_idx.shape[0]:
+        top_local = np.argpartition(score, -n_keep)[-n_keep:]
+        sel = v_idx[top_local]
+        sel = sel[np.argsort(-score[top_local])]
+    else:
+        sel = v_idx[np.argsort(-score)]
+
+    xyz_k = xyz[sel]
+    sc_k = scales[sel]
+    q_k = quats[sel]
+    op_k = op_lin[sel]
+    rgb_k = eval_sh3_rgb(xyz_k, shs[sel], sh_deg, eye.astype(np.float32))
+
+    dtype = np.dtype([("pos", "<f4", 3), ("scale", "<f4", 3), ("rgba", "u1", 4), ("quat", "u1", 4)])
+    buf = np.empty(n_keep, dtype=dtype)
+    buf["pos"] = xyz_k
+    buf["scale"] = sc_k
+    rgba = np.empty((n_keep, 4), dtype=np.uint8)
+    rgba[:, :3] = np.clip(np.round(rgb_k * 255.0), 0, 255).astype(np.uint8)
+    rgba[:, 3] = np.clip(np.round(op_k * 255.0), 0, 255).astype(np.uint8)
+    buf["rgba"] = rgba
+    buf["quat"] = np.clip(np.round(q_k * 128.0 + 128.0), 0, 255).astype(np.uint8)
+
+    raw_bytes = buf.tobytes()
+    gz_bytes = gzip.compress(raw_bytes, compresslevel=6)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(gz_bytes)
+    gz_mb = len(gz_bytes) / (1024.0 * 1024.0)
+    raw_mb = len(raw_bytes) / (1024.0 * 1024.0)
+
+    c_sel = xyz_k @ R.T + t[None, :]
+    z_sel = c_sel[:, 2]
+    in_f = (z_sel > 0.1) & (op_k > 0.25)
+    z_min = float(max(0.2, np.percentile(z_sel[in_f], 2.0)))
+    z_max = float(max(4.0, np.percentile(z_sel[in_f], 92.0)))
+    focus_d = float(np.percentile(z_sel[in_f], 30.0))
+
+    if eng is not None:
+        from openlens_gs.types import GaussianScene
+
+        sh0_b = ((rgb_k - 0.5) / _C0)[:, None, :].astype(np.float32)
+        gs = GaussianScene(
+            means=torch.from_numpy(xyz_k.copy()).cuda(),
+            quats=torch.from_numpy(q_k.copy()).cuda(),
+            scales=torch.from_numpy(sc_k.copy()).cuda(),
+            opacities=torch.from_numpy(op_k.copy()).cuda(),
+            shs=torch.from_numpy(sh0_b).cuda(),
+            sh_degree=0, is_linear_hdr=False, name=scene_id, source_path=out_path.name,
+            scene_to_mm=float(np.clip(2000.0 / max(focus_d, 0.2), 50.0, 4000.0)),
+            default_camera=cam_hero,
+            orbit_center=(eye + fwd * focus_d).astype(np.float32),
+            orbit_radius=focus_d, up_axis=up_g.astype(np.float32),
+            default_focus_depth=focus_d,
+            bbox_min=xyz_k.min(axis=0), bbox_max=xyz_k.max(axis=0),
+        )
+        z_hit = eng.probe_depth(cam_hero, probe_uv[0], probe_uv[1], focal_mm=focal_mm, scene=gs)
+        if np.isfinite(z_hit) and 0.2 < z_hit < z_max:
+            focus_d = float(z_hit)
+        del gs
+        torch.cuda.empty_cache()
+
+    target = eye + fwd * max(focus_d, 0.5)
+    z_min = float(max(0.2, min(z_min, focus_d * 0.35)))
+    z_max = float(max(z_max, focus_d * 3.5))
+    scene_to_mm = float(np.clip(2000.0 / max(focus_d, 0.2), 50.0, 4000.0))
+
+    print(
+        f"[export] Wrote {out_path.name}: {n_keep:,}/{n_orig:,} splats (SH{sh_deg} baked, 1.00x scale) | "
+        f"{raw_mb:.2f} MB raw -> {gz_mb:.2f} MB gzip | focus={focus_d:.2f} range=[{z_min:.2f}, {z_max:.2f}] s2mm={scene_to_mm:.1f}"
+    )
+
+    return {
+        "id": scene_id,
+        "title": title,
+        "subtitle": subtitle,
+        "file": out_path.name,
+        "compressed": "gzip",
+        "num_splats": n_keep,
+        "source_splats": n_orig,
+        "size_mb": round(gz_mb, 2),
+        "raw_mb": round(raw_mb, 2),
+        "is_linear_hdr": False,
+        "default_lens": default_lens,
+        "default_f_number": round(default_f_number, 2),
+        "focal_mm": round(focal_mm, 1),
+        "eye": [round(float(x), 4) for x in eye],
+        "target": [round(float(x), 4) for x in target],
+        "up": [round(float(x), 4) for x in up_g],
+        "orbit_radius": round(float(focus_d), 4),
+        "default_focus_depth": round(float(focus_d), 4),
+        "focus_min": round(float(z_min), 4),
+        "focus_max": round(float(z_max), 4),
+        "scene_to_mm": round(float(scene_to_mm), 2),
+        "exposure": round(float(exposure), 2),
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--pano-root", type=Path, required=True, help="Root folder containing rar_rounding/ and pano360/ explicit 30k runs")
+    ap.add_argument("--mcmc-root", type=Path, default=None, help="Root folder containing 3dgs_mcmc indoor ckpts (bonsai, room, kitchen)")
+    ap.add_argument("--mip360-data-root", type=Path, default=None, help="Root folder containing Mip-NeRF 360 COLMAP scene dirs")
+    ap.add_argument("--pano-root", type=Path, default=None, help="Optional root folder containing rar_rounding/ explicit 30k runs")
     ap.add_argument("--out-dir", type=Path, default=Path("docs/scenes"))
-    ap.add_argument("--max-splats", type=int, default=350000)
+    ap.add_argument("--max-splats", type=int, default=380000)
     args = ap.parse_args()
 
     eng = None
@@ -342,54 +546,83 @@ def main() -> None:
     except Exception as exc:
         print(f"[export] Probe skipped ({exc})")
 
-    pano_root = args.pano_root
-    scenes: List[Dict[str, Any]] = [
-        export_pano_scene(
-            scene_id="o_statuary",
-            title="360° Town Square · Statuary",
-            subtitle="Explicit Panorama 3DGS (350k SH3 · 1.00×)",
-            run_dir=pano_root / "rar_rounding" / "O_statuary",
-            out_path=args.out_dir / "o_statuary_350k.splat.gz",
-            yaw_deg=90.0,
-            pitch_deg=3.0,
-            focal_mm=36.0,
-            max_splats=args.max_splats,
-            default_lens="canon_ef50_f18",
-            default_f_number=1.8,
-            probe_uv=(0.48, 0.45),
-            eng=eng,
-        ),
-        export_pano_scene(
-            scene_id="o_lion",
-            title="360° Gothic Courtyard · Lion",
-            subtitle="Explicit Panorama 3DGS (350k SH3 · 28.9 dB)",
-            run_dir=pano_root / "rar_rounding" / "O_lion",
-            out_path=args.out_dir / "o_lion_350k.splat.gz",
-            yaw_deg=110.0,
-            pitch_deg=1.5,
-            focal_mm=35.0,
-            max_splats=args.max_splats,
-            default_lens="canon_ef50_f18",
-            default_f_number=1.8,
-            probe_uv=(0.50, 0.48),
-            eng=eng,
-        ),
-        export_pano_scene(
-            scene_id="nsk_park",
-            title="360° Lakeside Park · Skyline",
-            subtitle="Explicit Panorama 3DGS (350k SH3 · 30.4 dB)",
-            run_dir=pano_root / "pano360" / "NSK",
-            out_path=args.out_dir / "nsk_park_350k.splat.gz",
-            yaw_deg=90.0,
-            pitch_deg=0.0,
-            focal_mm=34.0,
-            max_splats=args.max_splats,
-            default_lens="canon_ef50_f18",
-            default_f_number=1.8,
-            probe_uv=(0.50, 0.62),
-            eng=eng,
-        ),
-    ]
+    scenes: List[Dict[str, Any]] = []
+    if args.mcmc_root is not None and args.mip360_data_root is not None:
+        scenes.extend([
+            export_mcmc_indoor_scene(
+                scene_id="bonsai_indoor",
+                title="Indoor Studio · LEGO Bonsai",
+                subtitle="3DGS-MCMC Indoor (380k SH3 · 32.6 dB)",
+                ckpt_path=args.mcmc_root / "bonsai" / "ckpts" / "ckpt_29999_rank0.pt",
+                colmap_dir=args.mip360_data_root / "bonsai",
+                out_path=args.out_dir / "bonsai_380k.splat.gz",
+                cam_index=0,
+                dpitch_deg=8.0,
+                pull_back=0.25,
+                focal_mm=30.0,
+                max_splats=args.max_splats,
+                default_lens="canon_ef50_f18",
+                default_f_number=1.8,
+                probe_uv=(0.56, 0.45),
+                eng=eng,
+            ),
+            export_mcmc_indoor_scene(
+                scene_id="room_indoor",
+                title="Indoor Living Room · Grand Piano",
+                subtitle="3DGS-MCMC Indoor (380k SH3 · 32.1 dB)",
+                ckpt_path=args.mcmc_root / "room" / "ckpts" / "ckpt_29999_rank0.pt",
+                colmap_dir=args.mip360_data_root / "room",
+                out_path=args.out_dir / "room_380k.splat.gz",
+                cam_index=112,
+                focal_mm=30.0,
+                max_splats=args.max_splats,
+                default_lens="canon_ef50_f18",
+                default_f_number=1.8,
+                probe_uv=(0.45, 0.62),
+                eng=eng,
+            ),
+            export_mcmc_indoor_scene(
+                scene_id="kitchen_indoor",
+                title="Indoor Kitchen · LEGO Bulldozer",
+                subtitle="3DGS-MCMC Indoor (380k SH3 · 31.3 dB)",
+                ckpt_path=args.mcmc_root / "kitchen" / "ckpts" / "ckpt_29999_rank0.pt",
+                colmap_dir=args.mip360_data_root / "kitchen",
+                out_path=args.out_dir / "kitchen_380k.splat.gz",
+                cam_index=253,
+                focal_mm=38.0,
+                max_splats=args.max_splats,
+                default_lens="canon_ef50_f18",
+                default_f_number=1.8,
+                probe_uv=(0.55, 0.50),
+                eng=eng,
+            ),
+        ])
+
+    if args.pano_root is not None:
+        scenes.append(
+            export_pano_scene(
+                scene_id="o_statuary",
+                title="360° Town Square · Statuary",
+                subtitle="Explicit Panorama 3DGS (350k SH3 · 1.00×)",
+                run_dir=args.pano_root / "rar_rounding" / "O_statuary",
+                out_path=args.out_dir / "o_statuary_350k.splat.gz",
+                yaw_deg=90.0,
+                pitch_deg=3.0,
+                focal_mm=36.0,
+                max_splats=350000,
+                default_lens="canon_ef50_f18",
+                default_f_number=1.8,
+                probe_uv=(0.48, 0.45),
+                eng=eng,
+            )
+        )
+    else:
+        old_mf = args.out_dir / "manifest.json"
+        if old_mf.exists():
+            prev = json.loads(old_mf.read_text())
+            for s in prev.get("scenes", []):
+                if s.get("id") == "o_statuary" and (args.out_dir / s["file"]).exists():
+                    scenes.append(s)
 
     manifest = {
         "version": 3,
@@ -397,8 +630,8 @@ def main() -> None:
         "scenes": scenes,
     }
     mf_path = args.out_dir / "manifest.json"
-    mf_path.write_text(json.dumps(manifest, indent=2))
-    print(f"[export] Wrote {mf_path}")
+    mf_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"[export] Wrote {mf_path} ({len(scenes)} scenes)")
 
 
 if __name__ == "__main__":

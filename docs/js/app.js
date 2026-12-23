@@ -44,7 +44,7 @@ function rotateAroundAxis(v, axis, rad) {
 }
 
 const state = {
-  sceneId: "o_statuary",
+  sceneId: "bonsai_indoor",
   width: 1280,
   height: 720,
   tier: "balanced",
@@ -597,7 +597,7 @@ async function boot() {
     const reqScene = params.get("scene");
     const reqLens = params.get("lens");
 
-    // Fetch real 3DGS manifest and auto-load Bonsai 220k (or ?scene=...) as crisp default landing scene
+    // Fetch real 3DGS manifest and auto-load Bonsai indoor 380k (or ?scene=...) as crisp default landing scene
     let loadedDefault = false;
     try {
       const mfResp = await fetch("./scenes/manifest.json");

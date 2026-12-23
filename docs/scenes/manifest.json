@@ -3,6 +3,114 @@
   "format": "splat32_gzip",
   "scenes": [
     {
+      "id": "bonsai_indoor",
+      "title": "Indoor Studio \u00b7 LEGO Bonsai",
+      "subtitle": "3DGS-MCMC Indoor (380k SH3 \u00b7 32.6 dB)",
+      "file": "bonsai_380k.splat.gz",
+      "compressed": "gzip",
+      "num_splats": 380000,
+      "source_splats": 1000000,
+      "size_mb": 11.19,
+      "raw_mb": 11.6,
+      "is_linear_hdr": false,
+      "default_lens": "canon_ef50_f18",
+      "default_f_number": 1.8,
+      "focal_mm": 30.0,
+      "eye": [
+        0.7,
+        -0.9828,
+        -0.5856
+      ],
+      "target": [
+        -0.1826,
+        -0.0511,
+        -0.2473
+      ],
+      "up": [
+        -0.4353,
+        -0.1123,
+        -0.8933
+      ],
+      "orbit_radius": 1.3272,
+      "default_focus_depth": 1.3272,
+      "focus_min": 0.2208,
+      "focus_max": 4.6454,
+      "scene_to_mm": 1506.88,
+      "exposure": 1.0
+    },
+    {
+      "id": "room_indoor",
+      "title": "Indoor Living Room \u00b7 Grand Piano",
+      "subtitle": "3DGS-MCMC Indoor (380k SH3 \u00b7 32.1 dB)",
+      "file": "room_380k.splat.gz",
+      "compressed": "gzip",
+      "num_splats": 380000,
+      "source_splats": 1000000,
+      "size_mb": 11.14,
+      "raw_mb": 11.6,
+      "is_linear_hdr": false,
+      "default_lens": "canon_ef50_f18",
+      "default_f_number": 1.8,
+      "focal_mm": 30.0,
+      "eye": [
+        1.0958,
+        -0.0548,
+        0.6806
+      ],
+      "target": [
+        -0.3704,
+        -0.4658,
+        0.3044
+      ],
+      "up": [
+        -0.0298,
+        -0.1983,
+        0.9797
+      ],
+      "orbit_radius": 1.5685,
+      "default_focus_depth": 1.5685,
+      "focus_min": 0.2006,
+      "focus_max": 5.4899,
+      "scene_to_mm": 1275.07,
+      "exposure": 1.0
+    },
+    {
+      "id": "kitchen_indoor",
+      "title": "Indoor Kitchen \u00b7 LEGO Bulldozer",
+      "subtitle": "3DGS-MCMC Indoor (380k SH3 \u00b7 31.3 dB)",
+      "file": "kitchen_380k.splat.gz",
+      "compressed": "gzip",
+      "num_splats": 380000,
+      "source_splats": 1000000,
+      "size_mb": 11.2,
+      "raw_mb": 11.6,
+      "is_linear_hdr": false,
+      "default_lens": "canon_ef50_f18",
+      "default_f_number": 1.8,
+      "focal_mm": 38.0,
+      "eye": [
+        0.0505,
+        0.8323,
+        0.2943
+      ],
+      "target": [
+        0.1197,
+        -0.1017,
+        0.0467
+      ],
+      "up": [
+        0.0177,
+        -0.0527,
+        0.9985
+      ],
+      "orbit_radius": 0.9688,
+      "default_focus_depth": 0.9688,
+      "focus_min": 0.2738,
+      "focus_max": 4.0,
+      "scene_to_mm": 2064.44,
+      "exposure": 1.0
+    },
+    {
       "id": "o_statuary",
       "title": "360\u00b0 Town Square \u00b7 Statuary",
       "subtitle": "Explicit Panorama 3DGS (350k SH3 \u00b7 1.00\u00d7)",
@@ -36,78 +144,6 @@
       "focus_min": 1.1696,
       "focus_max": 36.0,
       "scene_to_mm": 273.62,
-      "exposure": 1.0
-    },
-    {
-      "id": "o_lion",
-      "title": "360\u00b0 Gothic Courtyard \u00b7 Lion",
-      "subtitle": "Explicit Panorama 3DGS (350k SH3 \u00b7 28.9 dB)",
-      "file": "o_lion_350k.splat.gz",
-      "compressed": "gzip",
-      "num_splats": 350000,
-      "source_splats": 579627,
-      "size_mb": 10.23,
-      "raw_mb": 10.68,
-      "is_linear_hdr": false,
-      "default_lens": "canon_ef50_f18",
-      "default_f_number": 1.8,
-      "focal_mm": 35.0,
-      "eye": [
-        6.6974,
-        4.9916,
-        -1.479
-      ],
-      "target": [
-        2.9125,
-        1.9388,
-        -2.2602
-      ],
-      "up": [
-        0.489,
-        -0.7587,
-        0.4304
-      ],
-      "orbit_radius": 4.925,
-      "default_focus_depth": 4.925,
-      "focus_min": 0.7644,
-      "focus_max": 36.0,
-      "scene_to_mm": 406.09,
-      "exposure": 1.35
-    },
-    {
-      "id": "nsk_park",
-      "title": "360\u00b0 Lakeside Park \u00b7 Skyline",
-      "subtitle": "Explicit Panorama 3DGS (350k SH3 \u00b7 30.4 dB)",
-      "file": "nsk_park_350k.splat.gz",
-      "compressed": "gzip",
-      "num_splats": 350000,
-      "source_splats": 584265,
-      "size_mb": 10.27,
-      "raw_mb": 10.68,
-      "is_linear_hdr": false,
-      "default_lens": "canon_ef50_f18",
-      "default_f_number": 1.8,
-      "focal_mm": 34.0,
-      "eye": [
-        -0.4875,
-        0.1167,
-        -7.2428
-      ],
-      "target": [
-        7.0334,
-        0.0641,
-        -4.574
-      ],
-      "up": [
-        -0.002,
-        -0.9999,
-        -0.014
-      ],
-      "orbit_radius": 7.9805,
-      "default_focus_depth": 7.9805,
-      "focus_min": 0.5,
-      "focus_max": 25.5377,
-      "scene_to_mm": 250.61,
       "exposure": 1.0
     }
   ]

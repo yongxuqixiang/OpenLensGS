@@ -66,12 +66,6 @@ void main() {
   float cx = uPrincipal.x + uFocalPx * (pCam.x * invZ);
   float cy = uPrincipal.y + uFocalPx * (pCam.y * invZ);
 
-  // Quick guard-band cull
-  if (cx < -256.0 || cx > uViewport.x + 256.0 || cy < -256.0 || cy > uViewport.y + 256.0) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    return;
-  }
-
   // Symmetric 3D covariance in world space
   mat3 Sigma = mat3(
     t1.x, t1.y, t1.z,
@@ -80,9 +74,11 @@ void main() {
   );
 
   mat3 W = mat3(uViewMat); // world->cam rotation
-  // Jacobian J of pinhole projection (rows)
-  float txCl = clamp(pCam.x * invZ, -1.6, 1.6);
-  float tyCl = clamp(pCam.y * invZ, -1.6, 1.6);
+  // Exact gsplat EWA Jacobian clamp
+  float limX = 1.3 * (0.5 * uViewport.x / max(uFocalPx, 1.0));
+  float limY = 1.3 * (0.5 * uViewport.y / max(uFocalPx, 1.0));
+  float txCl = clamp(pCam.x * invZ, -limX, limX);
+  float tyCl = clamp(pCam.y * invZ, -limY, limY);
   float fxInvZ = uFocalPx * invZ;
   float j02 = -uFocalPx * txCl * invZ;
   float j12 = -uFocalPx * tyCl * invZ;
@@ -121,7 +117,14 @@ void main() {
   vec2 v2 = vec2(-v1.y, v1.x);
 
   vec2 rawR = 3.0 * sqrt(vec2(lam1, lam2));
-  vec2 clampR = min(rawR, vec2(256.0)) * uScaleMult;
+  float maxR = max(uViewport.x, uViewport.y) * 1.5;
+  vec2 clampR = min(rawR, vec2(maxR)) * uScaleMult;
+
+  float boundR = max(clampR.x, clampR.y);
+  if (cx + boundR < 0.0 || cx - boundR > uViewport.x || cy + boundR < 0.0 || cy - boundR > uViewport.y) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
 
   vec2 offset = aQuad.x * clampR.x * v1 + aQuad.y * clampR.y * v2;
   vec2 pPx = vec2(cx, cy) + offset;
@@ -391,11 +394,10 @@ void main() {
 
   vec3 outRgb = (wSurv > 0.1) ? (acc / wSurv) : vec3(0.0);
 
-  // Subtle physical cat's-eye vignetting
+  // Smooth continuous physical vignetting (avoids discrete ray-count bullseye rings)
   if (uVignetteStrength > 0.0) {
-    float effSurv = (uBubbleBoost > 0.01) ? min(1.0, wSurv / (uCenterSurv * (1.0 + uBubbleBoost * 0.6))) : clamp(wSurv / max(uCenterSurv, 1.0), 0.0, 1.0);
-    float vig = (1.0 - uVignetteStrength) + uVignetteStrength * effSurv;
-    outRgb *= vig;
+    float vig = 1.0 - uVignetteStrength * (rho2 * (0.55 + 0.45 * rho2));
+    outRgb *= clamp(vig, 0.25, 1.0);
   }
 
   // Subtle Cooke 2x anamorphic horizontal cyan streak on bright HDR highlights
