@@ -97,9 +97,9 @@ void main() {
   mat3 M = J * W;
   mat3 cov3 = M * Sigma * transpose(M);
 
-  float a = cov3[0][0] + 0.3;
+  float a = cov3[0][0] + 0.25;
   float b = cov3[0][1];
-  float d = cov3[1][1] + 0.3;
+  float d = cov3[1][1] + 0.25;
 
   float det = a * d - b * b;
   if (det <= 1e-6) {
@@ -120,10 +120,10 @@ void main() {
   }
   vec2 v2 = vec2(-v1.y, v1.x);
 
-  float r1 = min(3.0 * sqrt(lam1), 160.0) * uScaleMult;
-  float r2 = min(3.0 * sqrt(lam2), 160.0) * uScaleMult;
+  vec2 rawR = 3.0 * sqrt(vec2(lam1, lam2));
+  vec2 clampR = min(rawR, vec2(256.0)) * uScaleMult;
 
-  vec2 offset = aQuad.x * r1 * v1 + aQuad.y * r2 * v2;
+  vec2 offset = aQuad.x * clampR.x * v1 + aQuad.y * clampR.y * v2;
   vec2 pPx = vec2(cx, cy) + offset;
 
   float ndcX = 2.0 * (pPx.x / uViewport.x) - 1.0;
@@ -133,8 +133,8 @@ void main() {
   vColor = t3.rgb;
   vOpacity = opacity;
   vDepth = z;
-  // Pass normalized Mahalanobis coordinates (aQuad * 3 sigma)
-  vMahal = aQuad * 3.0;
+  // Scale Mahalanobis coordinates proportionally when clamped so large splats never shrink/distort
+  vMahal = aQuad * 3.0 * (clampR / max(rawR, vec2(1e-4)));
 }
 `;
 
@@ -258,7 +258,7 @@ void main() {
   float polySec = (uIrisBlades >= 5) ? (6.283185307 / nbF) : 1.0;
   float polyApoth = (uIrisBlades >= 5) ? (uStopScale * cos(3.14159265 / nbF)) : 1.0;
 
-  float fCellU = uFocalPx * 0.92 * max(abs(uBarrel[0]) * uStopScale, 0.15) * inversesqrt(float(max(uS, 1)));
+  float fCellU = uFocalPx * 0.38 * max(abs(uBarrel[0]) * uStopScale, 0.15) * inversesqrt(float(max(uS, 1)));
   float invWp = 1.0 / float(uPadW);
   float invHp = 1.0 / float(uPadH);
 
@@ -364,7 +364,7 @@ void main() {
       float iz = uSlabInvZmm[l];
       float det = iz * (iz * dt.z + dt.y) + dt.x;
       float rIso = sqrt(abs(det)) * fCellU;
-      float mipLvl = clamp(log2(max(1.0, rIso)), 0.0, float(uMaxMip));
+      float mipLvl = (rIso < 1.35) ? 0.0 : clamp(log2(rIso), 0.0, float(uMaxMip));
 
       vec2 uvG = vec2((bxG + iz * oxG) * invWp, 1.0 - (byG + iz * oyG) * invHp);
       if (uHasChroma == 0) {

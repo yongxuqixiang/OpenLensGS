@@ -44,9 +44,9 @@ function rotateAroundAxis(v, axis, rad) {
 }
 
 const state = {
-  sceneId: "optical_bench",
-  width: 960,
-  height: 540,
+  sceneId: "bonsai",
+  width: 1280,
+  height: 720,
   tier: "balanced",
   lensId: "canon_ef50_f18",
   fNumber: 1.8,
@@ -586,26 +586,57 @@ async function boot() {
     $("gpuText").textContent = shortGpu || "WebGL2 GPU";
     $("gpuLed").className = "gpu-led" + (renderer.hasHalfFbo ? "" : " warn");
 
-    // Load instant built-in HDR Optical Bokeh Bench (0 ms network!)
-    const bench = createProceduralBokehBench(18000, 42);
+    // Prepare instant procedural HDR bench (used as fallback or selectable stress test)
+    const bench = createProceduralBokehBench(36000, 42);
     sceneCache.set(bench.id, bench);
-    activateScene(bench);
 
-    // Fetch real 3DGS manifest in background
-    fetch("./scenes/manifest.json")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((mf) => {
-        if (!mf || !Array.isArray(mf.scenes)) return;
-        manifestScenes = mf.scenes;
-        const sel = $("sceneSelect");
-        for (const s of mf.scenes) {
-          const opt = document.createElement("option");
-          opt.value = s.id;
-          opt.textContent = `${s.title} (${s.size_mb.toFixed(1)} MB)`;
-          sel.appendChild(opt);
+    const params = new URLSearchParams(location.search);
+    const reqScene = params.get("scene");
+    const reqLens = params.get("lens");
+
+    // Fetch real 3DGS manifest and auto-load Bonsai 220k (or ?scene=...) as crisp default landing scene
+    let loadedDefault = false;
+    try {
+      const mfResp = await fetch("./scenes/manifest.json");
+      if (mfResp.ok) {
+        const mf = await mfResp.json();
+        if (mf && Array.isArray(mf.scenes) && mf.scenes.length > 0) {
+          manifestScenes = mf.scenes;
+          const sel = $("sceneSelect");
+          sel.innerHTML = "";
+          for (const s of mf.scenes) {
+            const opt = document.createElement("option");
+            opt.value = s.id;
+            opt.textContent = `${s.title} (${s.size_mb.toFixed(1)} MB)`;
+            sel.appendChild(opt);
+          }
+          const benchOpt = document.createElement("option");
+          benchOpt.value = bench.id;
+          benchOpt.textContent = "Optical Bokeh Bench (HDR Stress Test · 36k)";
+          sel.appendChild(benchOpt);
+
+          const startId = (reqScene && (reqScene === bench.id || manifestScenes.some((s) => s.id === reqScene)))
+            ? reqScene
+            : mf.scenes[0].id;
+          sel.value = startId;
+          if (startId === bench.id) {
+            activateScene(bench);
+          } else {
+            await loadSceneById(startId);
+          }
+          loadedDefault = Boolean(currentScene);
         }
-      })
-      .catch(() => {});
+      }
+    } catch (e) {
+      console.warn("[OpenLensGS] Could not load remote scene manifest; falling back to built-in bench.", e);
+    }
+
+    if (!loadedDefault) {
+      activateScene(bench);
+    }
+    if (reqLens && LENS_BY_ID[reqLens]) {
+      selectLens(reqLens);
+    }
 
     // Expose tiny debug handle for automated browser verification
     window.__openlens = { state, getStats: () => renderer.lastStats, selectLens, loadSceneById };

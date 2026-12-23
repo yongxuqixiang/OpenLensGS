@@ -18,10 +18,19 @@ import {
 import { DepthSlabSorter } from "./sorter.js";
 import { TEX_WIDTH } from "./loaders.js";
 
+function halfToFloat(h) {
+  const s = (h & 0x8000) >> 15;
+  const e = (h & 0x7c00) >> 10;
+  const f = h & 0x03ff;
+  if (e === 0) return (s ? -1 : 1) * Math.pow(2, -14) * (f / 1024);
+  if (e === 31) return f ? NaN : (s ? -Infinity : Infinity);
+  return (s ? -1 : 1) * Math.pow(2, e - 15) * (1 + f / 1024);
+}
+
 const TIERS = {
-  fast:     { L: 10, S: 16, KRot: 4, guardRatio: 0.14, maxGuard: 96,  targetSpp: 64 },
-  balanced: { L: 10, S: 24, KRot: 4, guardRatio: 0.16, maxGuard: 112, targetSpp: 96 },
-  cinema:   { L: 12, S: 32, KRot: 4, guardRatio: 0.18, maxGuard: 128, targetSpp: 128 },
+  fast:     { L: 12, S: 16, KRot: 6, guardRatio: 0.14, maxGuard: 112, targetSpp: 96 },
+  balanced: { L: 14, S: 24, KRot: 6, guardRatio: 0.16, maxGuard: 128, targetSpp: 144 },
+  cinema:   { L: 16, S: 32, KRot: 6, guardRatio: 0.18, maxGuard: 144, targetSpp: 192 },
 };
 
 function compileShader(gl, type, src, label) {
@@ -84,15 +93,18 @@ export class OpenLensWebGL2Renderer {
     }
     this.gl = gl;
 
-    // Detect float render-target extensions cleanly
+    // Detect float render-target extensions cleanly (request EXT_float_blend for float MRT safety)
     const extColorFloat = gl.getExtension("EXT_color_buffer_float");
     const extColorHalf = gl.getExtension("EXT_color_buffer_half_float");
+    const extFloatBlend = gl.getExtension("EXT_float_blend");
     const extFloatLin = gl.getExtension("OES_texture_float_linear");
     const extDebugInfo = gl.getExtension("WEBGL_debug_renderer_info");
 
     this.hasFloatFbo = Boolean(extColorFloat);
     this.hasHalfFbo = Boolean(extColorFloat || extColorHalf);
+    this.hasFloatBlend = Boolean(extFloatBlend);
     this.hasFloatLinear = Boolean(extFloatLin);
+    this._checkedMipError = false;
     this.gpuName = extDebugInfo
       ? gl.getParameter(extDebugInfo.UNMASKED_RENDERER_WEBGL)
       : gl.getParameter(gl.RENDERER);
@@ -319,9 +331,11 @@ export class OpenLensWebGL2Renderer {
     }
 
     // 2. MRT Pinhole RGB + Expected Depth FBO
+    // Use RGBA16F (HALF_FLOAT) for depth attachment whenever half-float FBO is available:
+    // blending onto RGBA16F works universally without EXT_float_blend and covers depth up to 65504!
     this.pinholeRgbTex = createDataTex2D(gl, W, H, null, this.colorInternalFmt, gl.RGBA, this.colorType, gl.LINEAR);
-    const depthIntFmt = this.hasFloatFbo ? gl.RGBA32F : gl.RGBA16F;
-    const depthType = this.hasFloatFbo ? gl.FLOAT : this.colorType;
+    const depthIntFmt = this.hasHalfFbo ? gl.RGBA16F : gl.RGBA8;
+    const depthType = this.hasHalfFbo ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
     this.pinholeDepthTex = createDataTex2D(gl, W, H, null, depthIntFmt, gl.RGBA, depthType, gl.NEAREST);
     this.pinholeFbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.pinholeFbo);
@@ -394,7 +408,7 @@ export class OpenLensWebGL2Renderer {
   }
 
   probeDepth(uNorm, vNorm) {
-    if (!this.scene || !this.pinholeFbo || !this.hasFloatFbo) {
+    if (!this.scene || !this.pinholeFbo || !this.hasHalfFbo) {
       return this.scene ? this.scene.defaultFocusDepth : 2.4;
     }
     const gl = this.gl;
@@ -402,16 +416,29 @@ export class OpenLensWebGL2Renderer {
     const H = this.fboH;
     const cx = Math.max(2, Math.min(W - 3, Math.round(uNorm * (W - 1))));
     const cy = Math.max(2, Math.min(H - 3, Math.round((1.0 - vNorm) * (H - 1)))); // WebGL bottom-up!
-    const buf = new Float32Array(25 * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.pinholeFbo);
     gl.readBuffer(gl.COLOR_ATTACHMENT1);
+    const buf = new Float32Array(25 * 4);
+    let ok = false;
     try {
-      gl.readPixels(cx - 2, cy - 2, 5, 5, gl.RGBA, gl.FLOAT, buf);
+      const readType = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
+      if (readType === gl.FLOAT || this.hasFloatFbo) {
+        gl.readPixels(cx - 2, cy - 2, 5, 5, gl.RGBA, gl.FLOAT, buf);
+        ok = gl.getError() === gl.NO_ERROR;
+      }
+      if (!ok) {
+        const hbuf = new Uint16Array(25 * 4);
+        gl.readPixels(cx - 2, cy - 2, 5, 5, gl.RGBA, gl.HALF_FLOAT, hbuf);
+        if (gl.getError() === gl.NO_ERROR) {
+          for (let i = 0; i < hbuf.length; i++) buf[i] = halfToFloat(hbuf[i]);
+          ok = true;
+        }
+      }
     } catch {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      return this.scene.defaultFocusDepth;
+      ok = false;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!ok) return this.scene.defaultFocusDepth;
     const depths = [];
     for (let i = 0; i < 25; i++) {
       const zSum = buf[i * 4 + 0];
@@ -434,13 +461,12 @@ export class OpenLensWebGL2Renderer {
     const fRefPx = W * (state.focalMm / 36.0);
     const focusMm = Math.max(state.focusDepth * this.scene.sceneToMm, 50.0);
 
-    // 1. Check if slab sort + rasterization must run (camera or focus/tier changed)
+    // 1. Check if slab sort + rasterization must run (omit fNumber so aperture drags run at 60+ FPS!)
     const vmKey = Array.from(viewMat, (v) => v.toFixed(4)).join(",");
     const slabKey = [
       this.scene.id, this.scene.count, vmKey,
       W, H, tier.L,
       state.focalMm.toFixed(2),
-      state.fNumber.toFixed(3),
       state.focusDepth.toFixed(4),
     ].join("|");
 
@@ -500,9 +526,24 @@ export class OpenLensWebGL2Renderer {
         }
       }
 
-      // Generate hardware mipmaps across all L slab layers
+      // Generate hardware mipmaps across all L slab layers (with one-time RGBA8 fallback guard)
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.slabTexArray);
       gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      if (!this._checkedMipError) {
+        this._checkedMipError = true;
+        const merr = gl.getError();
+        if (merr !== gl.NO_ERROR && this.slabInternalFmt !== gl.RGBA8) {
+          console.warn("[OpenLensGS] Half-float array generateMipmap failed; falling back to RGBA8.", merr);
+          this.slabInternalFmt = gl.RGBA8;
+          this.slabType = gl.UNSIGNED_BYTE;
+          this.colorInternalFmt = gl.RGBA8;
+          this.colorType = gl.UNSIGNED_BYTE;
+          this.hasHalfFbo = false;
+          this.hasFloatFbo = false;
+          this.fboDirty = true;
+          return this.renderFrame(state, viewMat);
+        }
+      }
 
       // Single-pass MRT Pinhole + Expected Depth (always ready for Click-to-Focus & split curtain!)
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.pinholeFbo);
@@ -601,7 +642,7 @@ export class OpenLensWebGL2Renderer {
       gl.uniform1f(this.uLens.uAnamorphicFlare, lut.anamorphicFlare);
       gl.uniform1f(this.uLens.uBubbleBoost, lut.bubbleRingBoost);
       gl.uniform1f(this.uLens.uCenterSurv, lut.centerSurv);
-      gl.uniform1f(this.uLens.uVignetteStrength, 0.45);
+      gl.uniform1f(this.uLens.uVignetteStrength, 0.28);
 
       gl.uniform1fv(this.uLens.uSlabInvZmm, this.sorter.slabInvZmm.subarray(0, 16));
       gl.uniform2fv(this.uLens.uUvBank, this._uvBankScratch);

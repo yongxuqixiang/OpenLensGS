@@ -38,7 +38,7 @@
 
   <!-- VIEWPORT -->
   <main class="viewport-wrap" id="viewportWrap">
-    <canvas id="glCanvas" width="960" height="540"></canvas>
+    <canvas id="glCanvas" width="1280" height="720"></canvas>
 
     <!-- Telemetry HUD -->
     <div class="hud-tl">
@@ -120,7 +120,7 @@
         <span id="sceneMeta" style="color:var(--brass); font-family:var(--mono);">Instant HDR</span>
       </div>
       <select class="ctrl" id="sceneSelect">
-        <option value="optical_bench">Optical Bokeh Bench (Instant HDR · 18k)</option>
+        <option value="optical_bench">Optical Bokeh Bench (HDR Stress Test · 36k)</option>
       </select>
       <div class="row">
         <input type="file" id="fileInput" accept=".ply,.splat" style="display:none;" />
@@ -200,9 +200,10 @@
           Auto-Refine on Idle
         </label>
         <select id="resSelect" class="ctrl" style="width:auto; padding:3px 6px; font-size:11px;">
-          <option value="854x480">480p Fast</option>
-          <option value="960x540" selected>540p Live</option>
-          <option value="1280x720">720p HD</option>
+          <option value="960x540">540p Fast</option>
+          <option value="1280x720" selected>720p HD</option>
+          <option value="1600x900">900p HD+</option>
+          <option value="1920x1080">1080p FHD</option>
         </select>
       </div>
     </section>

@@ -142,21 +142,20 @@ export function buildParityExponents(degree = 5) {
 }
 
 function buildVogelBank(S, KRot, stopScale) {
+  // Single unified N_tot = S * KRot golden-angle blue-noise Vogel disk interleaved
+  // across KRot progressive banks (stride = KRot). Eliminates concentric ring banding
+  // so progressive accumulation converges smoothly to an exact N_tot-sample disk.
   const nTot = S * KRot;
   const uv = new Float32Array(nTot * 2);
   const goldenAngle = Math.PI * (3.0 - Math.sqrt(5.0));
   for (let rot = 0; rot < KRot; rot++) {
-    const thetaOff = (rot * 2.399963229728653) / Math.max(KRot, 1);
-    const cosOff = Math.cos(thetaOff);
-    const sinOff = Math.sin(thetaOff);
     for (let i = 0; i < S; i++) {
-      const r = Math.sqrt((i + 0.5) / S) * stopScale;
-      const ang = i * goldenAngle;
-      const ux = r * Math.cos(ang);
-      const uy = r * Math.sin(ang);
+      const sampleIdx = i * KRot + rot;
+      const r = Math.sqrt((sampleIdx + 0.5) / nTot) * stopScale;
+      const ang = sampleIdx * goldenAngle;
       const idx = (rot * S + i) * 2;
-      uv[idx + 0] = ux * cosOff - uy * sinOff;
-      uv[idx + 1] = ux * sinOff + uy * cosOff;
+      uv[idx + 0] = r * Math.cos(ang);
+      uv[idx + 1] = r * Math.sin(ang);
     }
   }
   return uv;

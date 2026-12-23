@@ -89,22 +89,24 @@ export class DepthSlabSorter {
       sortedIdx[pos] = visIdx[k];
     }
 
-    // Partition front-to-back sorted Gaussians into L contiguous arsinh-CoC slabs
+    // Hybrid robust depth-slab stratification:
+    //   - Uses 2.5%..97.5% robust CoC quantiles (eliminates near-camera outlier air waste)
+    //   - Blends 50% arsinh-CoC boundary index with 50% equal-splat-count quantile index
+    //     so NO single slab absorbs 70% of the scene while keeping dense focus-band slices!
     const invZf = 1.0 / Math.max(focusDepth, 0.05);
     const AMm = focalMm / (2.0 * Math.max(fNumber, 0.5));
     const cocScale = fRefPx * (AMm / Math.max(sceneToMm, 1e-3));
     const invSig = 1.0 / Math.max(arsinhSigma, 1e-3);
-    const cocClip = 128.0;
+    const cocClip = 96.0;
 
-    // Sample robust CoC range from the sorted front-to-back distribution (0.2% .. 99.8%)
     const getZAt = (sIdx) => {
       const g = sortedIdx[Math.max(0, Math.min(nVis - 1, sIdx))];
       const g3 = g * 3;
       return Math.max(0.05, r20 * xyz[g3 + 0] + r21 * xyz[g3 + 1] + r22 * xyz[g3 + 2] + t2);
     };
 
-    const zLoQ = getZAt(Math.floor(nVis * 0.002));
-    const zHiQ = getZAt(Math.floor(nVis * 0.998));
+    const zLoQ = getZAt(Math.floor(nVis * 0.025));
+    const zHiQ = getZAt(Math.floor(nVis * 0.975));
     const clampCoc = (z) => Math.max(-cocClip, Math.min(cocClip, cocScale * (invZf - 1.0 / z)));
     const cLo = clampCoc(zLoQ);
     const cHi = Math.max(cLo + 1e-3, clampCoc(zHiQ));
@@ -112,14 +114,7 @@ export class DepthSlabSorter {
     const pLo = Math.asinh(cLo * invSig);
     const pHi = Math.max(pLo + 1e-4, Math.asinh(cHi * invSig));
     const dPsi = (pHi - pLo) / Math.max(L, 1);
-    let pStart = pLo;
-    if (cLo < 0.0 && cHi > 0.0 && L > 1) {
-      let lf = Math.floor(-pLo / Math.max(dPsi, 1e-6) + 0.5);
-      lf = Math.max(0, Math.min(L - 1, lf));
-      pStart = -(lf + 0.5) * dPsi;
-    }
 
-    // Binary search each slab boundary directly inside the sorted front-to-back array!
     const invS2Mm = 1.0 / Math.max(sceneToMm, 1e-3);
     const defaultInvZmm = 1.0 / Math.max(focusDepth * sceneToMm, 50.0);
 
@@ -127,13 +122,12 @@ export class DepthSlabSorter {
     for (let l = 0; l < L; l++) {
       let nextBound = nVis;
       if (l < L - 1) {
-        const pEdge = pStart + (l + 1) * dPsi;
+        const pEdge = pLo + (l + 1) * dPsi;
         const cEdge = Math.sinh(pEdge) / invSig;
-        // Convert CoC edge back to z threshold (if valid)
         const invZEdge = invZf - cEdge / Math.max(cocScale, 1e-6);
-        if (invZEdge <= 1e-5) {
-          nextBound = nVis;
-        } else {
+
+        let arsinhIdx = nVis;
+        if (invZEdge > 1e-5) {
           const zEdge = 1.0 / invZEdge;
           let lo = prevBound;
           let hi = nVis;
@@ -144,8 +138,15 @@ export class DepthSlabSorter {
             if (zm < zEdge) lo = mid + 1;
             else hi = mid;
           }
-          nextBound = lo;
+          arsinhIdx = lo;
         }
+
+        const quantIdx = Math.round(((l + 1) * nVis) / L);
+        const minStep = Math.max(1, Math.floor(nVis * 0.02));
+        const maxAllowed = Math.max(prevBound + minStep, nVis - (L - 1 - l) * minStep);
+        const blended = Math.round(0.5 * arsinhIdx + 0.5 * quantIdx);
+        nextBound = Math.max(prevBound + minStep, Math.min(maxAllowed, blended));
+        if (nextBound > nVis) nextBound = nVis;
       }
 
       const cnt = Math.max(0, nextBound - prevBound);
@@ -153,7 +154,6 @@ export class DepthSlabSorter {
       this.slabCount[l] = cnt;
 
       if (cnt > 0) {
-        // Fast representative harmonic mean inv_z_mm from strided samples inside slab
         const stride = Math.max(1, Math.floor(cnt / 64));
         let sumInvZ = 0.0;
         let nS = 0;

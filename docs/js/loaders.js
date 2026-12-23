@@ -103,12 +103,12 @@ function packGpuTextures(count, xyz, scales, quats, opacities, rgb) {
   return { texW: TEX_WIDTH, texH, tex0, tex1, tex2, tex3 };
 }
 
-export function createProceduralBokehBench(numGaussians = 18000, seed = 42) {
+export function createProceduralBokehBench(numGaussians = 36000, seed = 42) {
   const rng = mulberry32(seed);
-  const nTotal = Math.max(2048, numGaussians | 0);
+  const nTotal = Math.max(4096, numGaussians | 0);
   const nFg = Math.floor(nTotal * 0.16);
-  const nSubj = Math.floor(nTotal * 0.42);
-  const nWall = Math.floor(nTotal * 0.28);
+  const nSubj = Math.floor(nTotal * 0.38);
+  const nWall = Math.floor(nTotal * 0.32);
   const nOrbs = nTotal - nFg - nSubj - nWall;
 
   const xyz = new Float32Array(nTotal * 3);
@@ -171,9 +171,9 @@ export function createProceduralBokehBench(numGaussians = 18000, seed = 42) {
     xyz[idx * 3 + 0] = wx;
     xyz[idx * 3 + 1] = wy;
     xyz[idx * 3 + 2] = wz;
-    scales[idx * 3 + 0] = 0.068;
-    scales[idx * 3 + 1] = 0.068;
-    scales[idx * 3 + 2] = 0.068;
+    scales[idx * 3 + 0] = 0.095;
+    scales[idx * 3 + 1] = 0.095;
+    scales[idx * 3 + 2] = 0.045;
     quats[idx * 4 + 0] = 1.0;
     opacities[idx] = 0.94;
     rgb[idx * 3 + 0] = 0.075 + chk;
