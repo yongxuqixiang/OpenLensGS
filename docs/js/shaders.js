@@ -1,4 +1,32 @@
-// GLSL ES 3.00 shaders for pure-browser WebGL2 OpenLensGS (FastPolyLens-v3 port).
+// GLSL ES 3.00 shaders for OpenLensGS Route B (PlayCanvas Engine + FastPolyLens-v3 Optical Pass).
+// PlayCanvas handles all 3DGS loading (.sog/.ply/.splat), dynamic SH3, Mip-Splatting AA,
+// EWA covariance projection, and Web Worker sorting.
+
+// Custom PlayCanvas gsplatModifyVS shader chunk for depth-slab slicing & expected-depth pass.
+// OpenGL camera convention in PlayCanvas: camera looks down -Z, so zCam = -(MV * p).z > 0.
+export const PC_GSPLAT_MODIFY_VS = `
+uniform float uSlabZMin;
+uniform float uSlabZMax;
+uniform int uDepthMode;
+uniform mat4 uOpenLensModelView;
+
+void modifySplatCenter(inout vec3 center) {
+}
+
+void modifySplatRotationScale(vec3 originalCenter, vec3 modifiedCenter, inout vec4 rotation, inout vec3 scale) {
+}
+
+void modifySplatColor(vec3 center, inout vec4 color) {
+  float zCam = -(uOpenLensModelView * vec4(center, 1.0)).z;
+  if (zCam < uSlabZMin || zCam >= uSlabZMax) {
+    color.a = 0.0;
+    return;
+  }
+  if (uDepthMode == 1) {
+    color.rgb = vec3(zCam, 1.0, 0.0);
+  }
+}
+`;
 
 export const QUAD_VS = `#version 300 es
 precision highp float;
@@ -7,180 +35,6 @@ out vec2 vUv;
 void main() {
   vUv = aPos * 0.5 + 0.5;
   gl_Position = vec4(aPos, 0.0, 1.0);
-}
-`;
-
-// Shared instanced 3DGS EWA covariance projection vertex shader.
-// OpenCV camera convention: +x right, +y down, +z forward.
-// Outputs top-down pixel coordinates mapped to WebGL NDC (ndc_y = 1 - 2 * py / H).
-export const SPLAT_VS = `#version 300 es
-precision highp float;
-precision highp int;
-
-layout(location = 0) in vec2 aQuad;
-layout(location = 1) in int aSplatIdx;
-
-uniform sampler2D uTex0; // (x, y, z, opacity)
-uniform sampler2D uTex1; // (c00, c01, c02, c11)
-uniform sampler2D uTex2; // (c12, c22, 0, 0)
-uniform sampler2D uTex3; // (r, g, b, 1)
-
-uniform int uTexWidth;
-uniform mat4 uViewMat;   // row-major passed transposed (standard GL column-major upload)
-uniform vec2 uViewport;  // (Wp, Hp)
-uniform vec2 uPrincipal; // (cx_pad, cy_pad)
-uniform float uFocalPx;
-uniform float uScaleMult;
-
-out vec3 vColor;
-out float vOpacity;
-out float vDepth;
-out vec2 vMahal;
-
-void main() {
-  int tx = aSplatIdx % uTexWidth;
-  int ty = aSplatIdx / uTexWidth;
-  ivec2 tc = ivec2(tx, ty);
-
-  vec4 t0 = texelFetch(uTex0, tc, 0);
-  vec4 t1 = texelFetch(uTex1, tc, 0);
-  vec4 t2 = texelFetch(uTex2, tc, 0);
-  vec4 t3 = texelFetch(uTex3, tc, 0);
-
-  vec3 pos = t0.xyz;
-  float opacity = t0.w;
-  if (opacity < 0.005) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    return;
-  }
-
-  vec3 pCam = (uViewMat * vec4(pos, 1.0)).xyz;
-  float z = pCam.z;
-  if (z <= 0.05) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    return;
-  }
-
-  float invZ = 1.0 / z;
-  float invZ2 = invZ * invZ;
-  float cx = uPrincipal.x + uFocalPx * (pCam.x * invZ);
-  float cy = uPrincipal.y + uFocalPx * (pCam.y * invZ);
-
-  // Symmetric 3D covariance in world space
-  mat3 Sigma = mat3(
-    t1.x, t1.y, t1.z,
-    t1.y, t1.w, t2.x,
-    t1.z, t2.x, t2.y
-  );
-
-  mat3 W = mat3(uViewMat); // world->cam rotation
-  // Exact gsplat EWA Jacobian clamp
-  float limX = 1.3 * (0.5 * uViewport.x / max(uFocalPx, 1.0));
-  float limY = 1.3 * (0.5 * uViewport.y / max(uFocalPx, 1.0));
-  float txCl = clamp(pCam.x * invZ, -limX, limX);
-  float tyCl = clamp(pCam.y * invZ, -limY, limY);
-  float fxInvZ = uFocalPx * invZ;
-  float j02 = -uFocalPx * txCl * invZ;
-  float j12 = -uFocalPx * tyCl * invZ;
-
-  // T = W * J^T (in column-major mat3: columns are J rows mapped back? Compute explicitly!)
-  mat3 J = mat3(
-    fxInvZ, 0.0,    0.0,
-    0.0,    fxInvZ, 0.0,
-    j02,    j12,    0.0
-  ); // note: J is 2x3 padded with row 2 = 0 in GLSL column-major
-
-  mat3 M = J * W;
-  mat3 cov3 = M * Sigma * transpose(M);
-
-  float a = cov3[0][0] + 0.25;
-  float b = cov3[0][1];
-  float d = cov3[1][1] + 0.25;
-
-  float det = a * d - b * b;
-  if (det <= 1e-6) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    return;
-  }
-
-  float mid = 0.5 * (a + d);
-  float disc = sqrt(max(0.01, (0.5 * (a - d)) * (0.5 * (a - d)) + b * b));
-  float lam1 = max(0.1, mid + disc);
-  float lam2 = max(0.1, mid - disc);
-
-  vec2 v1;
-  if (abs(b) > 1e-5) {
-    v1 = normalize(vec2(lam1 - d, b));
-  } else {
-    v1 = (a >= d) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
-  }
-  vec2 v2 = vec2(-v1.y, v1.x);
-
-  vec2 rawR = 3.0 * sqrt(vec2(lam1, lam2));
-  float maxR = max(uViewport.x, uViewport.y) * 1.5;
-  vec2 clampR = min(rawR, vec2(maxR)) * uScaleMult;
-
-  float boundR = max(clampR.x, clampR.y);
-  if (cx + boundR < 0.0 || cx - boundR > uViewport.x || cy + boundR < 0.0 || cy - boundR > uViewport.y) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    return;
-  }
-
-  vec2 offset = aQuad.x * clampR.x * v1 + aQuad.y * clampR.y * v2;
-  vec2 pPx = vec2(cx, cy) + offset;
-
-  float ndcX = 2.0 * (pPx.x / uViewport.x) - 1.0;
-  float ndcY = 1.0 - 2.0 * (pPx.y / uViewport.y);
-
-  gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);
-  vColor = t3.rgb;
-  vOpacity = opacity;
-  vDepth = z;
-  // Scale Mahalanobis coordinates proportionally when clamped so large splats never shrink/distort
-  vMahal = aQuad * 3.0 * (clampR / max(rawR, vec2(1e-4)));
-}
-`;
-
-export const SPLAT_FS = `#version 300 es
-precision highp float;
-
-in vec3 vColor;
-in float vOpacity;
-in float vDepth;
-in vec2 vMahal;
-
-out vec4 fragColor;
-
-void main() {
-  float r2 = dot(vMahal, vMahal);
-  if (r2 > 9.0) discard;
-  float alpha = vOpacity * exp(-0.5 * r2);
-  if (alpha < 0.004) discard;
-  alpha = min(alpha, 0.99);
-  fragColor = vec4(vColor * alpha, alpha);
-}
-`;
-
-// MRT Pinhole + Expected Depth shader (for Click-to-Focus depth probe & 2.5D split baseline)
-export const PINHOLE_DEPTH_FS = `#version 300 es
-precision highp float;
-
-in vec3 vColor;
-in float vOpacity;
-in float vDepth;
-in vec2 vMahal;
-
-layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outDepth;
-
-void main() {
-  float r2 = dot(vMahal, vMahal);
-  if (r2 > 9.0) discard;
-  float alpha = vOpacity * exp(-0.5 * r2);
-  if (alpha < 0.004) discard;
-  alpha = min(alpha, 0.99);
-  outColor = vec4(vColor * alpha, alpha);
-  outDepth = vec4(vDepth * alpha, alpha, 0.0, alpha);
 }
 `;
 
@@ -445,8 +299,7 @@ void main() {
 }
 `;
 
-// Fair single-layer 2.5D depth-blur baseline (48-tap Vogel disk, same focal/f-number/focus)
-// Deliberately exposes single-depth-buffer foreground occlusion halo artifacts vs. True 3D!
+// Fair single-layer 2.5D depth-blur baseline (40-tap Vogel disk, same focal/f-number/focus)
 export const DEPTH25D_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -494,7 +347,6 @@ void main() {
     float zs = (ds.y > 0.03) ? (ds.x / ds.y) : 100.0;
     float rs = computeCoc(zs);
 
-    // Classic single-layer gather weight (cannot see occluded background behind foreground!)
     float w = smoothstep(rN * r0 - 1.5, rN * r0 + 1.5, max(rs, r0 * 0.65));
     if (zs < z0 - 0.12 && rs < r0 * 0.5) w *= 0.25;
     acc += texture(uPinholeRgb, uvS).rgb * w;
@@ -536,12 +388,10 @@ vec3 toneMap(vec3 col) {
     return clamp(c, 0.0, 1.0);
   }
   if (uTonemapMode == 1) {
-    // ACES filmic
     vec3 m = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
     return pow(max(m, vec3(1e-7)), vec3(1.0 / 2.2));
   }
   if (uTonemapMode == 2) {
-    // Reinhard
     vec3 m = c / (1.0 + c);
     return pow(max(m, vec3(1e-7)), vec3(1.0 / 2.2));
   }

@@ -13,7 +13,7 @@
 
 [English](README.md) · [简体中文](README_CN.md) · [**▶ 打开网页即玩（WebGL2 零安装）**](https://yongxuqixiang.github.io/OpenLensGS/)
 
-> **新增 — 浏览器零安装在线版（[`docs/`](docs/)）**：无需安装 Python 或 CUDA，直接在本地浏览器用你的显卡（支持 Mac / 核显 / A 卡 / N 卡）实时切换 8 支物理镜头、点击对焦、拖动 `2.5D` vs `真 3D` 分屏卷帘，并支持**直接拖入本地 `.ply` / `.splat` 文件**（100% 前端本地解析，绝不上传服务器）。
+> **新增 — 浏览器零安装在线版（[`docs/`](docs/)）**：基于 **PlayCanvas Engine 2.25（MIT）** + **SOG v2**（完整 `523k–1.0M` 高斯与动态 **SH3**）+ OpenLensGS **`FastPolyLens-v3`** 光线场 LUT。无需安装 Python 或 CUDA，直接在浏览器调用本地显卡实时切换 8 支物理镜头、点击对焦、拖动 `Pinhole / 2.5D / 真 3D` 分屏卷帘，并支持**直接拖入本地 `.sog` / `.ply` / `.splat` 文件**（100% 本地解析，绝不上传服务器）。
 
 <br/>
 

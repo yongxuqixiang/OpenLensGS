@@ -14,7 +14,7 @@
     <div class="brand">
       <div class="brand-dot"></div>
       <h1>OpenLensGS</h1>
-      <span class="sub">WebGL2 · Client-Side GPU · Zero Server</span>
+      <span class="sub">PlayCanvas · WebGL2 · Full SH3 · Zero Server</span>
     </div>
 
     <div class="top-center">
@@ -102,13 +102,13 @@
     <!-- Drag & Drop Overlay -->
     <div class="overlay-msg" id="dropOverlay">
       <div class="drop-ring">
-        <div style="font-size:16px; font-weight:700; color:var(--brass); margin-bottom:6px;">Drop your .ply or .splat file</div>
-        <div style="font-size:11.5px; color:var(--txt1);">Parsed 100% locally in your browser — never uploaded to any server.</div>
+        <div style="font-size:16px; font-weight:700; color:var(--brass); margin-bottom:6px;">Drop your .sog, .ply, or .splat file</div>
+        <div style="font-size:11.5px; color:var(--txt1);">Loaded 100% locally in your browser with PlayCanvas Engine — never uploaded to any server.</div>
       </div>
     </div>
 
     <div class="toast" id="toast"></div>
-    <div class="hint-bl">Drag: Orbit · Shift+Drag: Pan · Wheel: Dolly · Click: Rack-Focus · Drop .ply/.splat · R: Reset · Space: Split · 1–8: Lens</div>
+    <div class="hint-bl">Drag: Orbit · Shift+Drag: Pan · Wheel: Dolly · Click: Rack-Focus · Drop .sog/.ply/.splat · R: Reset · Space: Split · 1–8: Lens</div>
   </main>
 
   <!-- RIGHT DARKROOM SIDEBAR -->
@@ -120,11 +120,11 @@
         <span id="sceneMeta" style="color:var(--brass); font-family:var(--mono);">Instant HDR</span>
       </div>
       <select class="ctrl" id="sceneSelect">
-        <option value="optical_bench">Optical Bokeh Bench (HDR Stress Test · 36k)</option>
+        <option value="pano_barbershop">Loading PlayCanvas SOG v2 scenes…</option>
       </select>
       <div class="row">
-        <input type="file" id="fileInput" accept=".ply,.splat,.gz" style="display:none;" />
-        <button class="btn" id="btnUpload" style="flex:1; justify-content:center;">📂 Open Local .ply / .splat(.gz)</button>
+        <input type="file" id="fileInput" accept=".sog,.ply,.splat" style="display:none;" />
+        <button class="btn" id="btnUpload" style="flex:1; justify-content:center;">📂 Open Local .sog / .ply / .splat</button>
         <button class="btn" id="btnResetCam" title="Reset camera view (R)">↺ Reset</button>
       </div>
     </section>
@@ -209,8 +209,8 @@
     </section>
 
     <div class="note-box">
-      Runs 100% locally via <b>WebGL2</b> depth-stratified 3DGS + Hamilton-Seidel 5th-order ray-field LUTs.
-      For 5M+ Gaussian HDR scenes &amp; 60 FPS MP4 export, use the
+      Powered by <b>PlayCanvas Engine 2.25</b> (MIT) + <b>SOG v2</b> full-SH3 scenes &amp;
+      OpenLensGS <b>FastPolyLens-v3</b> ray-field LUTs. For 5M+ Gaussian HDR scenes &amp; 60 FPS MP4 export, use the
       <a href="https://github.com/yongxuqixiang/OpenLensGS" target="_blank" rel="noopener">CUDA desktop studio</a>.
     </div>
   </aside>

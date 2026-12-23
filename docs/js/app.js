@@ -1,7 +1,7 @@
-// OpenLensGS Pure-Browser WebGL2 App Controller
+// OpenLensGS Pure-Browser Route B Controller (PlayCanvas Engine 2.25.0 + SOG v2 + FastPolyLens-v3)
 import { LENS_BY_ID, LENS_CATALOG, LensLibrary } from "./lenses.js";
-import { buildLookAtViewMat, createProceduralBokehBench, maybeGunzipBuffer, parsePlyBuffer, parseSplatBuffer } from "./loaders.js";
-import { OpenLensWebGL2Renderer } from "./renderer.js";
+import { OpenLensOpticalPass } from "./optical_pass.js";
+import { PlayCanvasBackend } from "./playcanvas_backend.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -50,17 +50,16 @@ const state = {
   tier: "balanced",
   lensId: "canon_ef50_f18",
   fNumber: 1.8,
-  focalMm: 50.0,
-  focusDepth: 2.40,
+  focalMm: 30.0,
+  focusDepth: 1.84,
   irisBlades: 0,
   exposureEv: 0.0,
   tonemap: "aces",
   autoRefine: true,
   splitEnabled: false,
-  leftMode: 1,  // 2.5D
+  leftMode: 0,  // Pinhole 3DGS
   rightMode: 2, // OpenLensGS 3D
   splitPos: 0.5,
-  // Camera orbit offsets relative to scene's default frame
   yawRad: 0,
   pitchRad: 0,
   dolly: 1.0,
@@ -69,14 +68,24 @@ const state = {
 };
 
 let lensLib = null;
-let renderer = null;
+let backend = null;
+let opticalPass = null;
 let manifestScenes = [];
 let currentScene = null;
-let sceneCache = new Map();
 let dirty = true;
 let smoothFps = 0;
 let toastTimer = null;
 let reticleTimer = null;
+let lastStats = {
+  frameMs: 0,
+  slabMs: 0,
+  lensMs: 0,
+  currentSpp: 0,
+  targetSpp: 144,
+  numSlabs: 14,
+  numSplats: 0,
+  sortVersion: 0,
+};
 
 function showToast(msg, ms = 2400) {
   const el = $("toast");
@@ -99,7 +108,6 @@ function hideLoading() {
 function updateIrisSvg() {
   const svg = $("irisSvg");
   const rOuter = 44;
-  // Map f-number inversely: f/1.2 -> wide open (r=38), f/16 -> tight pinhole (r=8)
   const tOpen = 1.0 - fToSlider(state.fNumber);
   const rHole = 7.5 + 31.0 * Math.pow(tOpen, 0.72);
   const blades = state.irisBlades;
@@ -208,7 +216,7 @@ function selectLens(lensId) {
   dirty = true;
 }
 
-function computeCurrentViewMat() {
+function computeCurrentCameraPose() {
   const sc = currentScene;
   const baseTarget = sc.target;
   const baseEye = sc.eye;
@@ -216,14 +224,11 @@ function computeCurrentViewMat() {
   let offset = sub3(baseEye, baseTarget);
   const baseDist = Math.hypot(offset[0], offset[1], offset[2]) || sc.orbitRadius || 2.4;
 
-  // Yaw around world up
   offset = rotateAroundAxis(offset, up, state.yawRad);
-  // Right axis for pitch
   const fwd = norm3(mul3(offset, -1));
   let right = cross3(fwd, up);
   if (Math.hypot(right[0], right[1], right[2]) < 1e-4) right = [1, 0, 0];
   right = norm3(right);
-  // Clamp pitch safely
   const clampedPitch = Math.max(-1.15, Math.min(1.15, state.pitchRad));
   offset = rotateAroundAxis(offset, right, clampedPitch);
 
@@ -233,115 +238,83 @@ function computeCurrentViewMat() {
   const panShift = add3(mul3(right, state.panX * baseDist), mul3(camUp, state.panY * baseDist));
   const target = add3(baseTarget, panShift);
   const eye = add3(target, mul3(offsetNorm, curDist));
-  return buildLookAtViewMat(eye, target, up);
+  return { eye, target, up };
 }
 
-function activateScene(scene) {
-  currentScene = scene;
-  state.sceneId = scene.id;
+function activateSceneMeta(sceneMeta) {
+  currentScene = sceneMeta;
+  state.sceneId = sceneMeta.id;
   state.yawRad = 0;
   state.pitchRad = 0;
   state.dolly = 1.0;
   state.panX = 0;
   state.panY = 0;
-  state.focusDepth = scene.defaultFocusDepth;
-  state.focalMm = scene.focalMm || 50.0;
-  state.exposureEv = scene.exposure ? Math.log2(scene.exposure) : 0.0;
-  if (scene.defaultLens && LENS_BY_ID[scene.defaultLens]) {
-    state.lensId = scene.defaultLens;
-    state.fNumber = scene.defaultFNumber || LENS_BY_ID[scene.defaultLens].default_f;
-    state.irisBlades = LENS_BY_ID[scene.defaultLens].default_blades;
+  state.focusDepth = sceneMeta.defaultFocusDepth;
+  state.focalMm = sceneMeta.focalMm || 38.0;
+  state.exposureEv = sceneMeta.exposure ? Math.log2(sceneMeta.exposure) : 0.0;
+  if (sceneMeta.defaultLens && LENS_BY_ID[sceneMeta.defaultLens]) {
+    state.lensId = sceneMeta.defaultLens;
+    state.fNumber = sceneMeta.defaultFNumber || LENS_BY_ID[sceneMeta.defaultLens].default_f;
+    state.irisBlades = LENS_BY_ID[sceneMeta.defaultLens].default_blades;
   }
   $("slExp").value = state.exposureEv.toFixed(2);
-  $("hudGs").textContent = `${(scene.count / 1000).toFixed(0)}k`;
-  $("sceneMeta").textContent = `${(scene.count / 1000).toFixed(0)}k · ${scene.isLinearHdr ? "HDR" : "LDR"}`;
-  renderer.uploadScene(scene);
+  $("hudGs").textContent = sceneMeta.count >= 1e6
+    ? `${(sceneMeta.count / 1e6).toFixed(2)}M`
+    : `${(sceneMeta.count / 1000).toFixed(0)}k`;
+  const shLabel = sceneMeta.shBands > 0 ? `SH${sceneMeta.shBands}` : "RGB";
+  $("sceneMeta").textContent = `${$("hudGs").textContent} · ${shLabel}`;
+  opticalPass.resetAccum();
   syncOpticsUI();
   dirty = true;
 }
 
-async function fetchWithProgress(url, label) {
-  showLoading(`Loading ${label}…`, "Downloading .splat binary", 5);
-  const resp = await fetch(url);
-  if (!resp.ok) throw new Error(`Failed to fetch ${url} (${resp.status})`);
-  const total = parseInt(resp.headers.get("content-length") || "0", 10);
-  if (!resp.body || !total) {
-    const buf = await resp.arrayBuffer();
-    showLoading(`Preparing ${label}…`, "Computing 3D covariances", 90);
-    return buf;
-  }
-  const reader = resp.body.getReader();
-  const chunks = [];
-  let loaded = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    loaded += value.byteLength;
-    const pct = Math.min(88, Math.round((loaded / total) * 88));
-    showLoading(`Loading ${label}…`, `${(loaded / 1e6).toFixed(2)} / ${(total / 1e6).toFixed(2)} MB`, pct);
-  }
-  const out = new Uint8Array(loaded);
-  let off = 0;
-  for (const ch of chunks) { out.set(ch, off); off += ch.byteLength; }
-  return out.buffer;
-}
-
 async function loadSceneById(id) {
-  if (sceneCache.has(id)) {
-    activateScene(sceneCache.get(id));
-    return;
-  }
   const entry = manifestScenes.find((s) => s.id === id);
   if (!entry) return;
   try {
-    const rawBuf = await fetchWithProgress(`./scenes/${entry.file}`, entry.title);
-    showLoading(`Decompressing ${entry.title}…`, "Parsing .splat & uploading GPU textures", 92);
-    await new Promise((r) => setTimeout(r, 15));
-    const buf = await maybeGunzipBuffer(rawBuf, entry.file);
-    const scene = parseSplatBuffer(buf, entry);
-    sceneCache.set(id, scene);
-    activateScene(scene);
+    showLoading(`Loading ${entry.title}…`, "Downloading PlayCanvas SOG v2 (Full SH3)", 8);
+    const meta = await backend.loadScene(
+      `./scenes/${entry.file}`,
+      entry.file,
+      entry,
+      (received, total) => {
+        const pct = Math.min(90, Math.round((received / total) * 90));
+        showLoading(`Loading ${entry.title}…`, `${(received / 1e6).toFixed(2)} / ${(total / 1e6).toFixed(2)} MB`, pct);
+      }
+    );
+    showLoading(`Decoding ${entry.title}…`, "Preparing WebP textures & Web Worker sorter", 94);
+    activateSceneMeta(meta);
     hideLoading();
-    showToast(`Loaded ${entry.title} (${(scene.count / 1000).toFixed(0)}k splats)`);
+    const label = meta.count >= 1e6 ? `${(meta.count / 1e6).toFixed(2)}M` : `${(meta.count / 1000).toFixed(0)}k`;
+    showToast(`Loaded ${meta.title} (${label} SH3 splats)`);
   } catch (err) {
     hideLoading();
     console.error(err);
-    showToast(`Load error: ${err.message}`, 4000);
+    showToast(`Load error: ${err.message}`, 4500);
   }
 }
 
 async function handleUserFile(file) {
   const name = file.name || "custom_scene";
   const lower = name.toLowerCase();
-  const isSplat = lower.endsWith(".splat") || lower.endsWith(".splat.gz");
-  if (!lower.endsWith(".ply") && !isSplat) {
-    showToast("Please drop a .ply, .splat, or .splat.gz file", 3200);
+  if (!lower.endsWith(".sog") && !lower.endsWith(".ply") && !lower.endsWith(".splat")) {
+    showToast("Please drop a .sog, .ply, or .splat file", 3200);
     return;
   }
   try {
     showLoading(`Parsing ${name}…`, `${(file.size / 1e6).toFixed(1)} MB · 100% local in browser`, 45);
-    await new Promise((r) => setTimeout(r, 15));
-    const rawBuf = await file.arrayBuffer();
-    const buf = await maybeGunzipBuffer(rawBuf, name);
-    const scene = isSplat
-      ? parseSplatBuffer(buf, { id: `user_${Date.now()}`, title: name })
-      : parsePlyBuffer(buf, name);
+    const meta = await backend.loadLocalFile(file);
     hideLoading();
-    // Add option to dropdown
     const sel = $("sceneSelect");
     const opt = document.createElement("option");
-    opt.value = scene.id;
-    opt.textContent = `${name} (Local · ${(scene.count / 1000).toFixed(0)}k)`;
+    opt.value = meta.id;
+    const lbl = meta.count >= 1e6 ? `${(meta.count / 1e6).toFixed(2)}M` : `${(meta.count / 1000).toFixed(0)}k`;
+    opt.textContent = `${name} (Local · ${lbl})`;
     sel.appendChild(opt);
-    sel.value = scene.id;
-    sceneCache.set(scene.id, scene);
-    activateScene(scene);
-    if (scene.truncatedFrom) {
-      showToast(`Subsampled ${(scene.truncatedFrom / 1e6).toFixed(2)}M → ${(scene.count / 1000).toFixed(0)}k splats for WebGL2 safety`, 4200);
-    } else {
-      showToast(`Loaded local scene: ${name}`);
-    }
+    sel.value = meta.id;
+    manifestScenes.push(meta);
+    activateSceneMeta(meta);
+    showToast(`Loaded local scene: ${name} (${lbl} splats)`);
   } catch (err) {
     hideLoading();
     console.error(err);
@@ -350,7 +323,6 @@ async function handleUserFile(file) {
 }
 
 function bindControls() {
-  // Tier pills
   document.querySelectorAll("#tierGroup .pill-btn").forEach((b) => {
     b.addEventListener("click", () => {
       document.querySelectorAll("#tierGroup .pill-btn").forEach((x) => x.classList.remove("active"));
@@ -360,7 +332,6 @@ function bindControls() {
     });
   });
 
-  // Iris blades
   document.querySelectorAll("#irisGroup .pill-btn").forEach((b) => {
     b.addEventListener("click", () => {
       state.irisBlades = parseInt(b.dataset.blades, 10);
@@ -369,7 +340,6 @@ function bindControls() {
     });
   });
 
-  // Tone-map
   document.querySelectorAll("#tmGroup .pill-btn").forEach((b) => {
     b.addEventListener("click", () => {
       document.querySelectorAll("#tmGroup .pill-btn").forEach((x) => x.classList.remove("active"));
@@ -379,7 +349,6 @@ function bindControls() {
     });
   });
 
-  // Sliders
   $("slFnum").addEventListener("input", (e) => {
     state.fNumber = sliderToF(parseFloat(e.target.value));
     syncOpticsUI();
@@ -413,7 +382,6 @@ function bindControls() {
     dirty = true;
   });
 
-  // Scene selector & upload
   $("sceneSelect").addEventListener("change", (e) => loadSceneById(e.target.value));
   $("btnUpload").addEventListener("click", () => $("fileInput").click());
   $("fileInput").addEventListener("change", (e) => {
@@ -427,7 +395,6 @@ function bindControls() {
     dirty = true;
   });
 
-  // Split Compare
   const toggleSplit = () => {
     state.splitEnabled = !state.splitEnabled;
     $("btnSplit").classList.toggle("active", state.splitEnabled);
@@ -438,7 +405,6 @@ function bindControls() {
   $("splitLeft").addEventListener("change", (e) => { state.leftMode = parseInt(e.target.value, 10); dirty = true; });
   $("splitRight").addEventListener("change", (e) => { state.rightMode = parseInt(e.target.value, 10); dirty = true; });
 
-  // Draggable split curtain bar
   let draggingSplit = false;
   $("splitLine").addEventListener("pointerdown", (e) => {
     draggingSplit = true;
@@ -454,7 +420,6 @@ function bindControls() {
   });
   window.addEventListener("pointerup", () => { draggingSplit = false; });
 
-  // Snapshot PNG
   $("btnSnapshot").addEventListener("click", () => {
     const a = document.createElement("a");
     a.download = `openlensgs_${state.sceneId}_${state.lensId}_f${state.fNumber.toFixed(1)}.png`;
@@ -463,7 +428,6 @@ function bindControls() {
     showToast("Saved PNG snapshot");
   });
 
-  // Camera Orbit / Pan / Wheel / Click-to-Focus
   const canvas = $("glCanvas");
   let dragging = false;
   let moved = false;
@@ -496,16 +460,14 @@ function bindControls() {
     if (!dragging) return;
     dragging = false;
     if (!moved && currentScene) {
-      // Click-to-Focus depth probe!
       const rect = canvas.getBoundingClientRect();
       const uNorm = (e.clientX - rect.left) / Math.max(rect.width, 1);
       const vNorm = (e.clientY - rect.top) / Math.max(rect.height, 1);
       if (uNorm >= 0 && uNorm <= 1 && vNorm >= 0 && vNorm <= 1) {
-        const zHit = renderer.probeDepth(uNorm, vNorm);
+        const zHit = backend.probeDepth(uNorm, vNorm);
         state.focusDepth = Math.max(currentScene.focusMin, Math.min(currentScene.focusMax, zHit));
         syncOpticsUI();
         dirty = true;
-        // Show Leica reticle
         const ret = $("focusReticle");
         const wRect = $("viewportWrap").getBoundingClientRect();
         ret.style.left = `${e.clientX - wRect.left}px`;
@@ -525,7 +487,6 @@ function bindControls() {
   }, { passive: false });
   canvas.addEventListener("dblclick", () => $("btnResetCam").click());
 
-  // Drag & Drop .ply / .splat
   const vp = $("viewportWrap");
   let dragDepth = 0;
   vp.addEventListener("dragenter", (e) => {
@@ -547,7 +508,6 @@ function bindControls() {
     if (file) handleUserFile(file);
   });
 
-  // Keyboard shortcuts
   window.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
     if (e.key === "r" || e.key === "R") $("btnResetCam").click();
@@ -560,17 +520,37 @@ function bindControls() {
 }
 
 function tick() {
-  if (dirty && currentScene) {
-    const viewMat = computeCurrentViewMat();
-    const more = renderer.renderFrame(state, viewMat);
-    const st = renderer.lastStats;
-    const instFps = st.frameMs > 0.1 ? 1000.0 / st.frameMs : 999.0;
-    smoothFps = smoothFps === 0 ? instFps : smoothFps * 0.8 + instFps * 0.2;
-    $("hudFps").textContent = smoothFps.toFixed(0);
-    $("hudMs").textContent = st.frameMs.toFixed(1);
-    $("refineLbl").textContent = `SPP ${st.currentSpp} / ${st.targetSpp}`;
-    $("refineFill").style.width = `${Math.min(100, Math.round((st.currentSpp / Math.max(1, st.targetSpp)) * 100))}%`;
-    dirty = more;
+  if (dirty && currentScene && backend && opticalPass) {
+    const t0 = performance.now();
+    const tier = opticalPass.ensureTargets(state.width, state.height, state.tier);
+    const camPose = computeCurrentCameraPose();
+    const slabRes = backend.renderSlabsAndPinhole(state, camPose, tier, opticalPass);
+    const pinTex = backend.getPinholeGlTextures();
+
+    if (pinTex.rgb && pinTex.depth) {
+      const optRes = opticalPass.run(
+        state, tier, slabRes.slabKey, backend.slabInvZmm, currentScene,
+        pinTex.rgb, pinTex.depth, slabRes.didRaster
+      );
+      const frameMs = performance.now() - t0;
+      const instFps = frameMs > 0.1 ? 1000.0 / frameMs : 999.0;
+      smoothFps = smoothFps === 0 ? instFps : smoothFps * 0.8 + instFps * 0.2;
+      lastStats = {
+        frameMs,
+        slabMs: slabRes.slabMs,
+        lensMs: optRes.lensMs,
+        currentSpp: optRes.currentSpp,
+        targetSpp: optRes.targetSpp,
+        numSlabs: slabRes.numSlabs,
+        numSplats: currentScene.count,
+        sortVersion: backend.sortVersion,
+      };
+      $("hudFps").textContent = smoothFps.toFixed(0);
+      $("hudMs").textContent = frameMs.toFixed(1);
+      $("refineLbl").textContent = `SPP ${optRes.currentSpp} / ${optRes.targetSpp}`;
+      $("refineFill").style.width = `${Math.min(100, Math.round((optRes.currentSpp / Math.max(1, optRes.targetSpp)) * 100))}%`;
+      dirty = optRes.hasMore;
+    }
   }
   requestAnimationFrame(tick);
 }
@@ -584,72 +564,62 @@ async function boot() {
     lensLib = new LensLibrary();
     await lensLib.load("./data/fitted_presets.json");
 
-    renderer = new OpenLensWebGL2Renderer($("glCanvas"), lensLib);
-    const shortGpu = (renderer.gpuName || "WebGL2 GPU").replace(/ANGLE \(|\)|Direct3D11.*|OpenGL Engine/g, "").trim();
-    $("gpuText").textContent = shortGpu || "WebGL2 GPU";
-    $("gpuLed").className = "gpu-led" + (renderer.hasHalfFbo ? "" : " warn");
+    backend = new PlayCanvasBackend($("glCanvas"));
+    backend.onSortUpdated = () => { dirty = true; };
+    opticalPass = new OpenLensOpticalPass(backend.gl, lensLib);
 
-    // Prepare instant procedural HDR bench (used as fallback or selectable stress test)
-    const bench = createProceduralBokehBench(36000, 42);
-    sceneCache.set(bench.id, bench);
+    const shortGpu = (backend.gpuName || "WebGL2 GPU").replace(/ANGLE \(|\)|Direct3D11.*|OpenGL Engine/g, "").trim();
+    $("gpuText").textContent = shortGpu || "PlayCanvas WebGL2";
+    $("gpuLed").className = "gpu-led" + (backend.hasHalfFbo ? "" : " warn");
 
     const params = new URLSearchParams(location.search);
     const reqScene = params.get("scene");
     const reqLens = params.get("lens");
 
-    // Fetch real 3DGS manifest and auto-load Bonsai indoor 380k (or ?scene=...) as crisp default landing scene
-    let loadedDefault = false;
-    try {
-      const mfResp = await fetch("./scenes/manifest.json");
-      if (mfResp.ok) {
-        const mf = await mfResp.json();
-        if (mf && Array.isArray(mf.scenes) && mf.scenes.length > 0) {
-          manifestScenes = mf.scenes;
-          const sel = $("sceneSelect");
-          sel.innerHTML = "";
-          for (const s of mf.scenes) {
-            const opt = document.createElement("option");
-            opt.value = s.id;
-            opt.textContent = `${s.title} (${s.size_mb.toFixed(1)} MB)`;
-            sel.appendChild(opt);
-          }
-          const benchOpt = document.createElement("option");
-          benchOpt.value = bench.id;
-          benchOpt.textContent = "Optical Bokeh Bench (HDR Stress Test · 36k)";
-          sel.appendChild(benchOpt);
-
-          const startId = (reqScene && (reqScene === bench.id || manifestScenes.some((s) => s.id === reqScene)))
-            ? reqScene
-            : mf.scenes[0].id;
-          sel.value = startId;
-          if (startId === bench.id) {
-            activateScene(bench);
-          } else {
-            await loadSceneById(startId);
-          }
-          loadedDefault = Boolean(currentScene);
-        }
-      }
-    } catch (e) {
-      console.warn("[OpenLensGS] Could not load remote scene manifest; falling back to built-in bench.", e);
+    const mfResp = await fetch("./scenes/manifest.json");
+    if (!mfResp.ok) throw new Error(`Failed to fetch manifest.json (${mfResp.status})`);
+    const mf = await mfResp.json();
+    if (!mf || !Array.isArray(mf.scenes) || mf.scenes.length === 0) {
+      throw new Error("Empty scene manifest");
+    }
+    manifestScenes = mf.scenes;
+    const sel = $("sceneSelect");
+    sel.innerHTML = "";
+    for (const s of mf.scenes) {
+      const opt = document.createElement("option");
+      opt.value = s.id;
+      opt.textContent = `${s.title} (${s.size_mb.toFixed(1)} MB)`;
+      sel.appendChild(opt);
     }
 
-    if (!loadedDefault) {
-      activateScene(bench);
-    }
+    const startId = (reqScene && manifestScenes.some((s) => s.id === reqScene))
+      ? reqScene
+      : manifestScenes[0].id;
+    sel.value = startId;
+    await loadSceneById(startId);
+
     if (reqLens && LENS_BY_ID[reqLens]) {
       selectLens(reqLens);
     }
 
-    // Expose tiny debug handle for automated browser verification
-    window.__openlens = { state, getStats: () => renderer.lastStats, selectLens, loadSceneById };
+    window.__openlens = {
+      state,
+      getStats: () => lastStats,
+      selectLens,
+      loadSceneById,
+      probeDepth: (u, v) => backend.probeDepth(u, v),
+      setOrbit: (yawRad, pitchRad = 0, dolly = 1.0) => {
+        state.yawRad = yawRad; state.pitchRad = pitchRad; state.dolly = dolly;
+        dirty = true;
+      },
+    };
 
     requestAnimationFrame(tick);
   } catch (err) {
     console.error(err);
     $("gpuLed").className = "gpu-led err";
     $("gpuText").textContent = "WebGL2 unavailable";
-    showLoading("WebGL2 Error", err.message, 0);
+    showLoading("Initialization Error", err.message, 0);
   }
 }
 

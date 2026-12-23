@@ -13,7 +13,7 @@
 
 [English](README.md) · [简体中文](README_CN.md) · [**▶ Try Live in Browser (WebGL2, Zero Install)**](https://yongxuqixiang.github.io/OpenLensGS/)
 
-> **New — Zero-Install Browser Edition ([`docs/`](docs/))**: Try all 8 physical camera lenses, progressive Bokeh refinement, Click-to-Focus depth probing, `2.5D` vs. `True 3D` split curtain, and **drag-and-drop your own `.ply` / `.splat` files** directly on your local GPU (Mac, Intel/AMD, NVIDIA) — 100% client-side, zero server!
+> **New — Zero-Install Browser Edition ([`docs/`](docs/))**: Powered by **PlayCanvas Engine 2.25 (MIT)** + **SOG v2** (full `523k–1.0M` Gaussian scenes with dynamic **SH3**) + OpenLensGS **`FastPolyLens-v3`** ray-field LUTs. Switch all 8 physical camera lenses, click-to-focus, drag the `Pinhole / 2.5D / True 3D` split curtain, and **drop local `.sog` / `.ply` / `.splat` files** directly on your GPU — 100% client-side, zero server!
 
 <br/>
 
