@@ -44,7 +44,7 @@ function rotateAroundAxis(v, axis, rad) {
 }
 
 const state = {
-  sceneId: "bonsai_indoor",
+  sceneId: "pano_barbershop",
   width: 1280,
   height: 720,
   tier: "balanced",

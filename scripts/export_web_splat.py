@@ -157,8 +157,9 @@ def export_pano_scene(
     subtitle: str,
     run_dir: Path,
     out_path: Path,
-    yaw_deg: float,
+    yaw_deg: float = 0.0,
     pitch_deg: float = 0.0,
+    look_at_center: bool = False,
     focal_mm: float = 38.0,
     max_splats: int = 400000,
     cam_index: Optional[int] = None,
@@ -186,8 +187,17 @@ def export_pano_scene(
     up = np.mean([-c.cam_to_world[:3, 1] for c in cams[:64]], axis=0).astype(np.float64)
     up /= max(np.linalg.norm(up), 1e-8)
 
-    fwd0 = c2w[:3, 2].astype(np.float64)
-    fwd0 -= np.dot(fwd0, up) * up
+    if look_at_center:
+        pos_all = np.stack([c.cam_to_world[:3, 3] for c in cams], axis=0).astype(np.float64)
+        center = np.median(pos_all, axis=0)
+        fwd0 = center - eye
+        fwd0 -= np.dot(fwd0, up) * up
+        if np.linalg.norm(fwd0) < 1e-4:
+            fwd0 = c2w[:3, 2].astype(np.float64)
+            fwd0 -= np.dot(fwd0, up) * up
+    else:
+        fwd0 = c2w[:3, 2].astype(np.float64)
+        fwd0 -= np.dot(fwd0, up) * up
     fwd0 /= max(np.linalg.norm(fwd0), 1e-8)
     right0 = np.cross(fwd0, up)
     right0 /= max(np.linalg.norm(right0), 1e-8)
@@ -530,6 +540,7 @@ def export_mcmc_indoor_scene(
 
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--pano-iccv-root", type=Path, default=None, help="Root folder containing ray_spherical_gs/ and runs/ explicit panorama runs")
     ap.add_argument("--mcmc-root", type=Path, default=None, help="Root folder containing 3dgs_mcmc indoor ckpts (bonsai, room, kitchen)")
     ap.add_argument("--mip360-data-root", type=Path, default=None, help="Root folder containing Mip-NeRF 360 COLMAP scene dirs")
     ap.add_argument("--pano-root", type=Path, default=None, help="Optional root folder containing rar_rounding/ explicit 30k runs")
@@ -547,6 +558,75 @@ def main() -> None:
         print(f"[export] Probe skipped ({exc})")
 
     scenes: List[Dict[str, Any]] = []
+    if args.pano_iccv_root is not None:
+        pr = args.pano_iccv_root
+        scenes.extend([
+            export_pano_scene(
+                scene_id="pano_barbershop",
+                title="360° Indoor · Vintage Barbershop",
+                subtitle="Spherical Ray 3DGS Pano (380k SH3 · 1.00×)",
+                run_dir=pr / "ray_spherical_gs" / "vnext_research" / "runs" / "dirB_omnimv_s2d0" / "omniblender" / "barbershop",
+                out_path=args.out_dir / "pano_barbershop_380k.splat.gz",
+                cam_index=12,
+                yaw_deg=90.0,
+                pitch_deg=-4.0,
+                focal_mm=30.0,
+                max_splats=args.max_splats,
+                default_lens="canon_ef50_f18",
+                default_f_number=1.8,
+                probe_uv=(0.50, 0.62),
+                eng=eng,
+            ),
+            export_pano_scene(
+                scene_id="pano_loft",
+                title="360° Indoor · Industrial Loft Kitchen",
+                subtitle="Spherical Ray 3DGS Pano (380k SH3 · 1.00×)",
+                run_dir=pr / "ray_spherical_gs" / "vnext_research" / "runs" / "dirB_omnimv_s2d0" / "multicam_synthetic" / "loft_inside",
+                out_path=args.out_dir / "pano_loft_380k.splat.gz",
+                cam_index=42,
+                yaw_deg=0.0,
+                pitch_deg=-3.0,
+                focal_mm=28.0,
+                max_splats=args.max_splats,
+                default_lens="canon_ef50_f18",
+                default_f_number=1.8,
+                probe_uv=(0.48, 0.66),
+                eng=eng,
+            ),
+            export_pano_scene(
+                scene_id="pano_classroom",
+                title="360° Indoor · Vintage Classroom",
+                subtitle="Spherical Ray 3DGS Pano (380k SH3 · 34.3 dB)",
+                run_dir=pr / "ray_spherical_gs" / "runs" / "classroom",
+                out_path=args.out_dir / "pano_classroom_380k.splat.gz",
+                cam_index=30,
+                look_at_center=True,
+                pitch_deg=-12.0,
+                focal_mm=28.0,
+                max_splats=args.max_splats,
+                default_lens="canon_ef50_f18",
+                default_f_number=1.8,
+                probe_uv=(0.58, 0.68),
+                eng=eng,
+            ),
+            export_pano_scene(
+                scene_id="pano_bistro",
+                title="360° Alley · Bistro Square",
+                subtitle="Spherical Ray 3DGS Pano (380k SH3 · 29.7 dB)",
+                run_dir=pr / "runs" / "ours_v2_check" / "bistro_square",
+                out_path=args.out_dir / "pano_bistro_380k.splat.gz",
+                cam_index=25,
+                yaw_deg=180.0,
+                pitch_deg=0.0,
+                focal_mm=30.0,
+                max_splats=args.max_splats,
+                default_lens="canon_ef50_f18",
+                default_f_number=1.8,
+                probe_uv=(0.64, 0.62),
+                eng=eng,
+            ),
+        ])
+
     if args.mcmc_root is not None and args.mip360_data_root is not None:
         scenes.extend([
             export_mcmc_indoor_scene(
@@ -597,6 +677,13 @@ def main() -> None:
                 eng=eng,
             ),
         ])
+    else:
+        old_mf = args.out_dir / "manifest.json"
+        if old_mf.exists():
+            prev = json.loads(old_mf.read_text())
+            for s in prev.get("scenes", []):
+                if s.get("id") in {"bonsai_indoor", "room_indoor", "kitchen_indoor"} and (args.out_dir / s["file"]).exists():
+                    scenes.append(s)
 
     if args.pano_root is not None:
         scenes.append(
@@ -616,13 +703,6 @@ def main() -> None:
                 eng=eng,
             )
         )
-    else:
-        old_mf = args.out_dir / "manifest.json"
-        if old_mf.exists():
-            prev = json.loads(old_mf.read_text())
-            for s in prev.get("scenes", []):
-                if s.get("id") == "o_statuary" and (args.out_dir / s["file"]).exists():
-                    scenes.append(s)
 
     manifest = {
         "version": 3,
