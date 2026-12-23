@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openlens-gs"
+version = "0.1.0"
+description = "Real-time multi-element physical camera lens simulator & darkroom studio for 3D Gaussian Splatting"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+# Note: JIT-compiling OpenLensGS custom CUDA kernels requires a matching NVIDIA CUDA Toolkit (nvcc),
+# Ninja, and a C++17/20 compiler on PATH.
+dependencies = [
+    "torch>=2.6.0",
+    "gsplat>=1.5.3",
+    "numpy>=1.24.0",
+    "plyfile>=1.0.0",
+    "pillow>=10.0.0",
+    "ninja>=1.11.0",
+]
+
+[project.optional-dependencies]
+studio = [
+    "fastapi>=0.110.0",
+    "uvicorn>=0.28.0",
+    "websockets>=12.0",
+    "opencv-python>=4.8.0",
+    "imageio>=2.34.0",
+    "imageio-ffmpeg>=0.4.9",
+]
+dev = [
+    "pytest>=8.0.0",
+    "matplotlib>=3.8.0",
+    "httpx>=0.27.0",
+]
+
+[project.scripts]
+openlens-studio = "studio.server:main"
+openlens-render = "openlens_gs.cli:render_main"
+
+[tool.setuptools.packages.find]
+include = ["openlens_gs*", "studio*"]
+
+[tool.setuptools.package-data]
+"openlens_gs.lenses" = ["data/*.json"]
+"studio" = ["static/*"]

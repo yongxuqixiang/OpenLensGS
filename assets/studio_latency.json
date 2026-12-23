@@ -1,0 +1,88 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "gpu_total_vram_mib": 45454.4,
+  "pytorch_version": "2.13.0+cu130",
+  "cuda_version": "13.0",
+  "scene_label": "Sponza (HDR 3DGS)",
+  "num_gaussians": 335191,
+  "lens_preset": "petzval_85_swirly",
+  "focal_mm": 85.0,
+  "f_number": 1.8,
+  "timing_scope": "server_side_render_plus_jpeg_encode_only_excludes_network_and_browser_decode",
+  "warmup": 3,
+  "iters": 15,
+  "measurements": [
+    {
+      "resolution": "960x540",
+      "width": 960,
+      "height": 540,
+      "tier": "eco",
+      "cuda_ms": 1.87,
+      "encode_ms": 1.22,
+      "server_ms": 3.41,
+      "server_fps": 293.3,
+      "jpeg_kb": 38.0,
+      "active_vram_mib": 145.9
+    },
+    {
+      "resolution": "960x540",
+      "width": 960,
+      "height": 540,
+      "tier": "balanced",
+      "cuda_ms": 2.38,
+      "encode_ms": 1.22,
+      "server_ms": 3.9,
+      "server_fps": 256.4,
+      "jpeg_kb": 37.6,
+      "active_vram_mib": 167.1
+    },
+    {
+      "resolution": "960x540",
+      "width": 960,
+      "height": 540,
+      "tier": "cinema",
+      "cuda_ms": 4.18,
+      "encode_ms": 1.23,
+      "server_ms": 5.69,
+      "server_fps": 175.7,
+      "jpeg_kb": 37.6,
+      "active_vram_mib": 276.9
+    },
+    {
+      "resolution": "1280x720",
+      "width": 1280,
+      "height": 720,
+      "tier": "eco",
+      "cuda_ms": 2.02,
+      "encode_ms": 1.99,
+      "server_ms": 4.3,
+      "server_fps": 232.6,
+      "jpeg_kb": 56.2,
+      "active_vram_mib": 177.2
+    },
+    {
+      "resolution": "1280x720",
+      "width": 1280,
+      "height": 720,
+      "tier": "balanced",
+      "cuda_ms": 2.7,
+      "encode_ms": 2.02,
+      "server_ms": 5.01,
+      "server_fps": 199.6,
+      "jpeg_kb": 57.4,
+      "active_vram_mib": 206.3
+    },
+    {
+      "resolution": "1280x720",
+      "width": 1280,
+      "height": 720,
+      "tier": "cinema",
+      "cuda_ms": 5.69,
+      "encode_ms": 2.0,
+      "server_ms": 7.98,
+      "server_fps": 125.3,
+      "jpeg_kb": 55.9,
+      "active_vram_mib": 387.0
+    }
+  ]
+}

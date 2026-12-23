@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OpenLensGS — Real-Time 3D Physical Lens Darkroom Studio</title>
+<style>
+  :root {
+    --bg0: #090a0d;
+    --bg1: #111319;
+    --bg2: #181b24;
+    --bg3: #222633;
+    --line: #282d3c;
+    --line-hi: #3a4156;
+    --txt0: #f1f5f9;
+    --txt1: #94a3b8;
+    --txt2: #64748b;
+    --brass: #e5a93b;
+    --brass-dim: rgba(229, 169, 59, 0.16);
+    --cyan: #38bdf8;
+    --green: #34d399;
+    --red: #f87171;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body { height: 100%; width: 100%; overflow: hidden; background: var(--bg0); color: var(--txt0); font-family: var(--sans); font-size: 12.5px; }
+
+  .app { display: grid; grid-template-columns: 1fr 376px; grid-template-rows: 46px 1fr auto; height: 100vh; width: 100vw; }
+
+  /* Top Bar */
+  .topbar {
+    grid-column: 1 / -1; background: var(--bg1); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 14px; gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--brass); box-shadow: 0 0 10px rgba(229,169,59,0.75); }
+  .brand h1 { font-size: 14px; font-weight: 700; letter-spacing: 0.4px; }
+  .brand .sub { color: var(--txt2); font-family: var(--mono); font-size: 11px; border-left: 1px solid var(--line); padding-left: 9px; }
+  .top-center { display: flex; align-items: center; gap: 8px; }
+  .pill-group { display: inline-flex; background: var(--bg0); border: 1px solid var(--line); border-radius: 7px; padding: 2px; gap: 2px; }
+  .pill-btn {
+    background: transparent; border: none; color: var(--txt1); padding: 4px 10px; border-radius: 5px;
+    font-size: 11.5px; font-weight: 600; cursor: pointer; transition: all 0.12s;
+  }
+  .pill-btn:hover { color: var(--txt0); }
+  .pill-btn.active { background: var(--brass); color: #090a0d; }
+  .top-right { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 11px; color: var(--txt1); }
+  .ws-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px; background: var(--bg2); border: 1px solid var(--line); }
+  .ws-led { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .ws-led.off { background: var(--red); }
+
+  /* Viewport */
+  .viewport-wrap {
+    position: relative; background: #050608; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  canvas#view {
+    max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain;
+    cursor: crosshair; display: block;
+  }
+
+  /* Telemetry HUD */
+  .hud-tl {
+    position: absolute; top: 12px; left: 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+  }
+  .hud-bar {
+    display: flex; align-items: center; gap: 11px; padding: 6px 11px; border-radius: 8px;
+    background: rgba(10, 12, 16, 0.78); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.09);
+    font-family: var(--mono); font-size: 11px;
+  }
+  .hud-kv { display: flex; align-items: baseline; gap: 4px; }
+  .hud-k { color: var(--txt2); font-size: 10px; text-transform: uppercase; }
+  .hud-v { color: var(--txt0); font-weight: 700; }
+  .hud-v.hi { color: var(--brass); }
+  .hud-v.ok { color: var(--green); }
+  .refine-pill {
+    display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 99px; width: fit-content;
+    background: rgba(10, 12, 16, 0.78); border: 1px solid rgba(255,255,255,0.08);
+    font-family: var(--mono); font-size: 10.5px; color: var(--txt1);
+  }
+  .refine-bar { width: 64px; height: 4px; border-radius: 2px; background: var(--bg3); overflow: hidden; }
+  .refine-fill { height: 100%; width: 20%; background: var(--brass); transition: width 0.12s; }
+
+  /* Split Curtain Overlay */
+  .split-overlay { position: absolute; inset: 0; pointer-events: none; display: none; }
+  .split-overlay.show { display: block; }
+  .split-line {
+    position: absolute; top: 0; bottom: 0; width: 2px; background: var(--brass);
+    box-shadow: 0 0 12px rgba(229,169,59,0.85); pointer-events: auto; cursor: ew-resize;
+  }
+  .split-knob {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 30px; height: 30px; border-radius: 50%; background: rgba(10,12,16,0.92);
+    border: 2px solid var(--brass); color: var(--brass); font-size: 12px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 10px rgba(0,0,0,0.6);
+  }
+  .split-tag {
+    position: absolute; bottom: 14px; pointer-events: auto; display: flex; align-items: center; gap: 6px;
+    background: rgba(10,12,16,0.84); border: 1px solid rgba(255,255,255,0.14); border-radius: 7px;
+    padding: 4px 8px; backdrop-filter: blur(6px);
+  }
+  .split-tag.left { left: 14px; }
+  .split-tag.right { right: 14px; border-color: rgba(229,169,59,0.5); }
+  .split-tag label { font-size: 10px; text-transform: uppercase; font-family: var(--mono); color: var(--txt2); }
+  .split-tag select {
+    background: var(--bg2); color: var(--txt0); border: 1px solid var(--line); border-radius: 4px;
+    padding: 2px 6px; font-size: 11px; font-weight: 600; outline: none; cursor: pointer;
+  }
+
+  /* Click-to-Focus Leica Reticle */
+  .focus-reticle {
+    position: absolute; pointer-events: none; width: 46px; height: 46px; transform: translate(-50%, -50%);
+    opacity: 0; transition: opacity 0.25s;
+  }
+  .focus-reticle.show { opacity: 1; }
+  .focus-reticle-lbl {
+    position: absolute; top: 50px; left: 50%; transform: translateX(-50%);
+    background: rgba(10,12,16,0.88); border: 1px solid var(--cyan); color: var(--cyan);
+    padding: 2px 7px; border-radius: 4px; font-family: var(--mono); font-size: 10.5px; white-space: nowrap;
+  }
+
+  .hint-bl {
+    position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); pointer-events: none;
+    background: rgba(10,12,16,0.68); border: 1px solid rgba(255,255,255,0.07); border-radius: 99px;
+    padding: 4px 12px; font-size: 10.5px; color: var(--txt1); white-space: nowrap;
+  }
+
+  /* Right Sidebar */
+  .sidebar {
+    grid-column: 2; grid-row: 2 / 4; background: var(--bg1); border-left: 1px solid var(--line);
+    overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .sidebar::-webkit-scrollbar { width: 6px; }
+  .sidebar::-webkit-scrollbar-thumb { background: var(--bg3); border-radius: 3px; }
+  .section { background: var(--bg2); border: 1px solid var(--line); border-radius: 9px; padding: 10px 11px; display: flex; flex-direction: column; gap: 8px; }
+  .sec-hdr { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px; color: var(--txt1); }
+
+  /* Inputs */
+  select.ctrl, input.ctrl {
+    width: 100%; background: var(--bg0); color: var(--txt0); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; font-size: 12px; outline: none;
+  }
+  select.ctrl:focus, input.ctrl:focus { border-color: var(--brass); }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .btn {
+    background: var(--bg3); color: var(--txt0); border: 1px solid var(--line-hi); border-radius: 6px;
+    padding: 5px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; transition: all 0.12s; white-space: nowrap;
+  }
+  .btn:hover { background: #2c3142; border-color: var(--brass); }
+  .btn.primary { background: var(--brass); color: #090a0d; border-color: var(--brass); }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.sm { padding: 3px 7px; font-size: 10.5px; }
+
+  /* Lens Cards */
+  .lens-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .lens-card {
+    background: var(--bg0); border: 1px solid var(--line); border-left: 3px solid var(--txt2);
+    border-radius: 7px; padding: 7px 8px; cursor: pointer; transition: all 0.12s; text-align: left;
+  }
+  .lens-card:hover { border-color: var(--line-hi); background: #141720; }
+  .lens-card.active { background: var(--brass-dim); border-color: var(--brass); }
+  .lens-card .lc-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .lens-card .lc-name { font-size: 11.5px; font-weight: 700; color: var(--txt0); }
+  .lens-card .lc-tag { font-family: var(--mono); font-size: 9.5px; color: var(--txt1); margin-top: 2px; }
+  .lens-desc { font-size: 11px; color: var(--txt1); line-height: 1.38; background: var(--bg0); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+
+  /* Sliders & Iris */
+  .optics-head { display: flex; align-items: center; gap: 10px; }
+  .iris-box { width: 64px; height: 64px; flex-shrink: 0; background: var(--bg0); border: 1px solid var(--line); border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+  .slider-row { display: flex; flex-direction: column; gap: 3px; }
+  .slider-lbl { display: flex; justify-content: space-between; align-items: baseline; font-size: 11.5px; }
+  .slider-val { font-family: var(--mono); font-weight: 700; color: var(--brass); font-size: 11.5px; }
+  input[type=range] {
+    width: 100%; accent-color: var(--brass); height: 4px; cursor: pointer; background: var(--bg0);
+  }
+  .fstop-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+  .f-pill {
+    flex: 1; min-width: 34px; text-align: center; padding: 3px 0; border-radius: 5px;
+    background: var(--bg0); border: 1px solid var(--line); color: var(--txt1);
+    font-family: var(--mono); font-size: 10.5px; cursor: pointer;
+  }
+  .f-pill.active, .f-pill:hover { border-color: var(--brass); color: var(--brass); }
+
+  /* Bottom Timeline Drawer */
+  .timeline {
+    grid-column: 1; grid-row: 3; background: var(--bg1); border-top: 1px solid var(--line);
+    padding: 8px 14px; display: flex; flex-direction: column; gap: 7px;
+  }
+  .tl-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .tl-chips { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding-bottom: 2px; min-height: 28px; }
+  .kf-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px;
+    background: var(--bg2); border: 1px solid var(--line); font-family: var(--mono); font-size: 10.5px;
+    cursor: pointer; white-space: nowrap;
+  }
+  .kf-chip:hover { border-color: var(--brass); }
+  .kf-chip .x { color: var(--txt2); font-weight: 700; padding-left: 3px; }
+  .kf-chip .x:hover { color: var(--red); }
+  .export-bar { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; }
+  .prog-track { width: 120px; height: 6px; background: var(--bg0); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+  .prog-fill { height: 100%; width: 0%; background: var(--green); transition: width 0.15s; }
+  a.dl-link { color: var(--green); font-weight: 700; text-decoration: none; border: 1px solid var(--green); padding: 3px 8px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <h1>OpenLensGS</h1>
+      <span class="sub">Real-Time 3D Physical Lens Darkroom</span>
+    </div>
+    <div class="top-center">
+      <div class="pill-group" id="viewModeGroup">
+        <button class="pill-btn active" data-mode="single">Single View</button>
+        <button class="pill-btn" data-mode="split" title="Compare any 2 of 3 modes side-by-side">Split Compare (2 of 3)</button>
+      </div>
+      <div class="pill-group" id="tierGroup">
+        <button class="pill-btn" data-tier="eco" title="L=10 half-res defocused slabs, S=16 — fastest interactive tier">Eco</button>
+        <button class="pill-btn active" data-tier="balanced" title="L=12 adaptive slabs, S=24 + full RGB LoCA">Balanced</button>
+        <button class="pill-btn" data-tier="cinema" title="L=16 full-res slabs, S=64 anisotropic SVD reference quality">Cinema</button>
+      </div>
+      <button class="btn sm" id="btnResetCam" title="Reset Camera Orbit">Reset View</button>
+    </div>
+    <div class="top-right">
+      <span id="gpuName">GPU: --</span>
+      <span class="ws-badge"><span class="ws-led off" id="wsLed"></span><span id="wsTxt">Connecting</span></span>
+    </div>
+  </header>
+
+  <!-- 3D VIEWPORT -->
+  <main class="viewport-wrap" id="viewportWrap">
+    <canvas id="view" width="960" height="540"></canvas>
+
+    <!-- Live HUD -->
+    <div class="hud-tl">
+      <div class="hud-bar">
+        <div class="hud-kv"><span class="hud-k">CUDA</span><span class="hud-v hi" id="hudCuda">-- ms</span></div>
+        <div class="hud-kv" title="Server-side CUDA render + JPEG encode rate"><span class="hud-k">SRV</span><span class="hud-v ok" id="hudFps">-- FPS</span></div>
+        <div class="hud-kv"><span class="hud-k">VRAM</span><span class="hud-v" id="hudVram">-- MB</span></div>
+        <div class="hud-kv"><span class="hud-k">3DGS</span><span class="hud-v" id="hudGs">--</span></div>
+        <div class="hud-kv"><span class="hud-k">SPP</span><span class="hud-v" id="hudSpp">--</span></div>
+      </div>
+      <div class="refine-pill" id="refinePill">
+        <span id="refineTxt">Interactive</span>
+        <div class="refine-bar"><div class="refine-fill" id="refineFill"></div></div>
+      </div>
+    </div>
+
+    <!-- Split Curtain Overlay (pick any 2 of 3 renderers) -->
+    <div class="split-overlay" id="splitOverlay">
+      <div class="split-line" id="splitLine" style="left: 50%">
+        <div class="split-knob">⇄</div>
+      </div>
+      <div class="split-tag left">
+        <label>Left</label>
+        <select id="splitLeft">
+          <option value="pinhole">Pinhole 3DGS</option>
+          <option value="depth25d" selected>2.5D Depth-Blur</option>
+          <option value="openlens">OpenLensGS 3D Lens</option>
+        </select>
+      </div>
+      <div class="split-tag right">
+        <label>Right</label>
+        <select id="splitRight">
+          <option value="pinhole">Pinhole 3DGS</option>
+          <option value="depth25d">2.5D Depth-Blur</option>
+          <option value="openlens" selected>OpenLensGS 3D Lens</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Click-to-Focus Leica Reticle -->
+    <div class="focus-reticle" id="focusReticle">
+      <svg viewBox="0 0 46 46" width="46" height="46">
+        <circle cx="23" cy="23" r="18" fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="6 4"/>
+        <line x1="23" y1="2" x2="23" y2="11" stroke="#38bdf8" stroke-width="1.5"/>
+        <line x1="23" y1="35" x2="23" y2="44" stroke="#38bdf8" stroke-width="1.5"/>
+        <line x1="2" y1="23" x2="11" y2="23" stroke="#38bdf8" stroke-width="1.5"/>
+        <line x1="35" y1="23" x2="44" y2="23" stroke="#38bdf8" stroke-width="1.5"/>
+        <circle cx="23" cy="23" r="2.2" fill="#38bdf8"/>
+      </svg>
+      <div class="focus-reticle-lbl" id="focusReticleLbl">z = 2.00 u</div>
+    </div>
+
+    <div class="hint-bl">Drag: Orbit • Shift+Drag: Pan • Wheel: Dolly • Click: Rack-Focus (384px Depth Probe) • Double-Click: Reset</div>
+  </main>
+
+  <!-- RIGHT DARKROOM PANEL -->
+  <aside class="sidebar">
+    <!-- Scene Loader -->
+    <section class="section">
+      <div class="sec-hdr"><span>Scene Selector</span><span id="sceneTag" style="color:var(--brass)">--</span></div>
+      <select class="ctrl" id="sceneSelect"></select>
+      <div class="row" id="customPathRow" style="display:none;">
+        <input class="ctrl" id="customPlyInput" placeholder="Path inside --allow-dir" />
+        <button class="btn" id="btnLoadPly">Load</button>
+      </div>
+    </section>
+
+    <!-- 8 Optical Lens Presets -->
+    <section class="section">
+      <div class="sec-hdr"><span>8 Optical Presets</span><span id="lensCategory" style="color:var(--txt2)">Zero Refit</span></div>
+      <div class="lens-grid" id="lensGrid"></div>
+      <div class="lens-desc" id="lensDesc">Select an optical lens preset.</div>
+    </section>
+
+    <!-- Precision Optical Controls -->
+    <section class="section">
+      <div class="sec-hdr"><span>Optical Barrel Controls</span><span id="opticsReadout" style="color:var(--brass)">50mm f/1.8</span></div>
+      <div class="optics-head">
+        <div class="iris-box"><svg id="irisSvg" viewBox="-50 -50 100 100" width="58" height="58"></svg></div>
+        <div style="flex:1; display:flex; flex-direction:column; gap:6px;">
+          <div class="slider-row">
+            <div class="slider-lbl"><span>Aperture (f-stop)</span><span class="slider-val" id="valFnum">f/1.8</span></div>
+            <input type="range" id="slFnum" min="0" max="1" step="0.002" value="0.2" />
+          </div>
+          <div class="fstop-pills" id="fstopPills"></div>
+        </div>
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-lbl"><span>Focus Depth (scene units)</span><span class="slider-val" id="valFocus">2.00 u</span></div>
+        <input type="range" id="slFocus" min="0" max="1" step="0.001" value="0.5" />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-lbl"><span>Focal Length (Focus Breathing)</span><span class="slider-val" id="valFocal">50 mm</span></div>
+        <input type="range" id="slFocal" min="24" max="200" step="1" value="50" />
+      </div>
+
+      <div class="row" style="justify-content:space-between;">
+        <span style="color:var(--txt1); font-size:11.5px;">Iris Blades</span>
+        <div class="pill-group" id="irisGroup">
+          <button class="pill-btn active" data-blades="0">Circ</button>
+          <button class="pill-btn" data-blades="5">5</button>
+          <button class="pill-btn" data-blades="6">6</button>
+          <button class="pill-btn" data-blades="7">7</button>
+          <button class="pill-btn" data-blades="9">9</button>
+        </div>
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-lbl"><span>Exposure</span><span class="slider-val" id="valExp">1.00×</span></div>
+        <input type="range" id="slExp" min="-3.5" max="2.5" step="0.02" value="0" />
+      </div>
+
+      <div class="row" style="justify-content:space-between;">
+        <span style="color:var(--txt1); font-size:11.5px;">Tone-Map</span>
+        <div class="pill-group" id="tmGroup">
+          <button class="pill-btn active" data-tm="aces">ACES</button>
+          <button class="pill-btn" data-tm="reinhard">Reinhard</button>
+          <button class="pill-btn" data-tm="linear">Linear</button>
+        </div>
+      </div>
+
+      <div class="row" style="justify-content:space-between;">
+        <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:var(--txt1); font-size:11.5px;">
+          <input type="checkbox" id="chkProgressive" checked style="accent-color:var(--brass);" />
+          Auto-Refine on Idle (→ 128 spp)
+        </label>
+        <select id="resSelect" class="ctrl" style="width:auto; padding:3px 6px; font-size:11px;">
+          <option value="854x480">480p Fast</option>
+          <option value="960x540" selected>540p Live</option>
+          <option value="1280x720">720p HD</option>
+          <option value="1920x1080">1080p FHD</option>
+        </select>
+      </div>
+    </section>
+  </aside>
+
+  <!-- BOTTOM KEYFRAME & MP4 EXPORTER -->
+  <footer class="timeline">
+    <div class="tl-top">
+      <div class="row">
+        <span style="font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--txt1);">Keyframe Cinema Reel</span>
+        <button class="btn sm" id="btnAddKf">+ Keyframe</button>
+        <button class="btn sm" id="btnPreview">▶ Preview Spline</button>
+        <button class="btn sm" id="btnClearKf">Clear</button>
+      </div>
+      <div class="export-bar">
+        <label>Dur <input type="number" id="expDur" value="5" min="1" max="30" step="1" class="ctrl" style="width:48px; padding:2px 5px; display:inline;" />s</label>
+        <select id="expFps" class="ctrl" style="width:auto; padding:3px 6px; font-size:11px;">
+          <option value="30">30 FPS</option>
+          <option value="60" selected>60 FPS</option>
+        </select>
+        <select id="expRes" class="ctrl" style="width:auto; padding:3px 6px; font-size:11px;">
+          <option value="1280x720" selected>720p MP4</option>
+          <option value="1920x1080">1080p MP4</option>
+        </select>
+        <select id="expTier" class="ctrl" style="width:auto; padding:3px 6px; font-size:11px;" title="Export render tier (defaults to current tier)">
+          <option value="eco">Eco</option>
+          <option value="balanced" selected>Balanced</option>
+          <option value="cinema">Cinema</option>
+        </select>
+        <button class="btn primary sm" id="btnExport">Export H.264 MP4</button>
+        <div class="prog-track" id="expTrack" style="display:none;"><div class="prog-fill" id="expFill"></div></div>
+        <span id="expStatus" style="color:var(--txt1);"></span>
+        <a id="expDl" class="dl-link" style="display:none;" target="_blank">Download MP4</a>
+      </div>
+    </div>
+    <div class="tl-chips" id="kfChips"><span style="color:var(--txt2); font-size:11px;">Add 2+ camera/focus/lens keyframes to preview Catmull-Rom spline or export a 30–60 FPS H.264 MP4 reel.</span></div>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("view");
+  const ctx = canvas.getContext("2d");
+  const urlToken = new URLSearchParams(location.search).get("token") || "";
+  const authHeaders = urlToken ? { "Authorization": `Bearer ${urlToken}` } : {};
+
+  const state = {
+    scene_id: "",
+    width: 960, height: 540,
+    yaw_deg: 0, pitch_deg: 0, dolly: 1.0, pan_x: 0, pan_y: 0,
+    lens_preset: "canon_ef50_f18",
+    focal_mm: 50, focus_dist: 2.0, f_number: 1.8, iris_blades: 0,
+    exposure: 1.0, tonemap: "aces", tier: "balanced",
+    split_mode: "single", split_left: "depth25d", split_right: "openlens", split_pos: 0.5,
+    jpeg_quality: 86, progressive: true,
+  };
+
+  let focusMin = 0.25, focusMax = 20.0;
+  let lenses = [];
+  let keyframes = [];
+  let ws = null;
+  let inFlight = false;
+  let pendingRender = false;
+  let pendingRefine = false;
+  let refineTimer = null;
+  let seq = 0;
+  let previewPlaying = false;
+
+  const F_MIN = 1.2, F_MAX = 16.0;
+  const fToSlider = (f) => Math.log(f / F_MIN) / Math.log(F_MAX / F_MIN);
+  const sliderToF = (u) => F_MIN * Math.pow(F_MAX / F_MIN, u);
+  const focusToSlider = (z) => {
+    const zc = Math.max(focusMin, Math.min(focusMax, z));
+    return Math.log(zc / focusMin) / Math.log(focusMax / focusMin);
+  };
+  const sliderToFocus = (u) => focusMin * Math.pow(focusMax / focusMin, u);
+
+  // Compute exact rendered image rectangle inside `object-fit: contain` canvas (fixes letterboxing offset!)
+  function getContainedImageRect() {
+    const rect = canvas.getBoundingClientRect();
+    const imgAspect = (canvas.width || 16) / Math.max(canvas.height || 9, 1);
+    const boxAspect = rect.width / Math.max(rect.height, 1);
+    let rw, rh, rx, ry;
+    if (boxAspect > imgAspect) {
+      rh = rect.height;
+      rw = rh * imgAspect;
+      rx = rect.left + (rect.width - rw) * 0.5;
+      ry = rect.top;
+    } else {
+      rw = rect.width;
+      rh = rw / imgAspect;
+      rx = rect.left;
+      ry = rect.top + (rect.height - rh) * 0.5;
+    }
+    return { left: rx, top: ry, width: rw, height: rh };
+  }
+
+  function drawIrisSvg(fnum, blades) {
+    const svg = $("irisSvg");
+    const r = Math.max(8, Math.min(40, 42 * (F_MIN / Math.max(fnum, F_MIN)) ** 0.62));
+    let hole = "";
+    if (!blades || blades < 5) {
+      hole = `<circle cx="0" cy="0" r="${r.toFixed(1)}" fill="#090a0d" stroke="#e5a93b" stroke-width="1.8"/>`;
+    } else {
+      const pts = [];
+      for (let i = 0; i < blades; i++) {
+        const a = (i / blades) * Math.PI * 2 - Math.PI / 2;
+        pts.push(`${(r * Math.cos(a)).toFixed(1)},${(r * Math.sin(a)).toFixed(1)}`);
+      }
+      hole = `<polygon points="${pts.join(" ")}" fill="#090a0d" stroke="#e5a93b" stroke-width="1.8"/>`;
+    }
+    svg.innerHTML = `
+      <circle cx="0" cy="0" r="45" fill="#181b24" stroke="#3a4156" stroke-width="1.5"/>
+      <circle cx="0" cy="0" r="41" fill="#12141a" stroke="#282d3c" stroke-width="1"/>
+      ${hole}
+      <text x="0" y="3.5" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="10">f/${fnum.toFixed(1)}</text>
+    `;
+  }
+
+  function updateSplitLinePosition() {
+    const wrap = $("viewportWrap").getBoundingClientRect();
+    const imgR = getContainedImageRect();
+    const px = (imgR.left - wrap.left) + state.split_pos * imgR.width;
+    $("splitLine").style.left = `${px.toFixed(1)}px`;
+  }
+
+  function syncUiFromState() {
+    $("slFnum").value = fToSlider(state.f_number).toFixed(4);
+    $("valFnum").textContent = `f/${state.f_number.toFixed(1)}`;
+    $("slFocus").value = focusToSlider(state.focus_dist).toFixed(4);
+    $("valFocus").textContent = `${state.focus_dist.toFixed(2)} u`;
+    $("slFocal").value = Math.round(state.focal_mm);
+    $("valFocal").textContent = `${Math.round(state.focal_mm)} mm`;
+    $("slExp").value = Math.log2(Math.max(state.exposure, 0.05)).toFixed(2);
+    $("valExp").textContent = `${state.exposure.toFixed(2)}×`;
+    $("opticsReadout").textContent = `${Math.round(state.focal_mm)}mm f/${state.f_number.toFixed(1)}`;
+    drawIrisSvg(state.f_number, state.iris_blades);
+
+    document.querySelectorAll("#lensGrid .lens-card").forEach((el) => {
+      el.classList.toggle("active", el.dataset.id === state.lens_preset);
+    });
+    const card = lenses.find((c) => c.id === state.lens_preset);
+    if (card) {
+      $("lensDesc").textContent = card.desc;
+      $("lensCategory").textContent = card.category || "Preset";
+    }
+
+    document.querySelectorAll("#tierGroup .pill-btn").forEach((b) => b.classList.toggle("active", b.dataset.tier === state.tier));
+    document.querySelectorAll("#irisGroup .pill-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.blades) === state.iris_blades));
+    document.querySelectorAll("#tmGroup .pill-btn").forEach((b) => b.classList.toggle("active", b.dataset.tm === state.tonemap));
+    document.querySelectorAll("#viewModeGroup .pill-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.split_mode));
+    document.querySelectorAll("#fstopPills .f-pill").forEach((b) => b.classList.toggle("active", Math.abs(Number(b.dataset.f) - state.f_number) < 0.08));
+
+    $("splitOverlay").classList.toggle("show", state.split_mode === "split");
+    updateSplitLinePosition();
+    $("splitLeft").value = state.split_left;
+    $("splitRight").value = state.split_right;
+  }
+
+  function scheduleRefine() {
+    clearTimeout(refineTimer);
+    if (!state.progressive || previewPlaying || state.split_mode === "split") return;
+    refineTimer = setTimeout(() => {
+      if (!inFlight && ws && ws.readyState === WebSocket.OPEN) {
+        sendWsRender(true);
+      } else {
+        pendingRefine = true;
+      }
+    }, 130);
+  }
+
+  function requestRender() {
+    clearTimeout(refineTimer);
+    pendingRefine = false;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (inFlight) {
+      pendingRender = true;
+      return;
+    }
+    sendWsRender(false);
+  }
+
+  function sendWsRender(refine) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    inFlight = true;
+    seq += 1;
+    ws.send(JSON.stringify({ type: refine ? "refine" : "render", seq, state }));
+  }
+
+  function connectWs() {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const qs = urlToken ? `?token=${encodeURIComponent(urlToken)}` : "";
+    ws = new WebSocket(`${proto}://${location.host}/ws${qs}`);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+      $("wsLed").classList.remove("off");
+      $("wsTxt").textContent = "Live WS";
+      inFlight = false;
+      requestRender();
+    };
+    ws.onclose = () => {
+      $("wsLed").classList.add("off");
+      $("wsTxt").textContent = "Reconnecting";
+      inFlight = false;
+      setTimeout(connectWs, 1200);
+    };
+    ws.onmessage = async (ev) => {
+      if (typeof ev.data === "string") {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "focus_picked") {
+          state.focus_dist = msg.focus_dist;
+          syncUiFromState();
+          showReticle(msg.u, msg.v, msg.focus_dist);
+        } else if (msg.type === "scene_loaded") {
+          applySceneSummary(msg.active_scene);
+        } else if (msg.type === "error") {
+          // Always clear inFlight on server error so UI never freezes!
+          inFlight = false;
+          $("refineTxt").textContent = `Err: ${msg.error}`;
+          if (pendingRender) {
+            pendingRender = false;
+            sendWsRender(false);
+          }
+        }
+        return;
+      }
+      const buf = ev.data;
+      const view = new DataView(buf);
+      const hdrLen = view.getUint32(0, true);
+      const hdrTxt = new TextDecoder().decode(new Uint8Array(buf, 4, hdrLen));
+      const meta = JSON.parse(hdrTxt);
+      const jpgBlob = new Blob([new Uint8Array(buf, 4 + hdrLen)], { type: "image/jpeg" });
+      const bmp = await createImageBitmap(jpgBlob);
+      if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+        canvas.width = bmp.width;
+        canvas.height = bmp.height;
+        updateSplitLinePosition();
+      }
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close();
+
+      $("hudCuda").textContent = `${Number(meta.cuda_ms || 0).toFixed(1)} ms`;
+      $("hudFps").textContent = `${Number(meta.server_fps || 0).toFixed(0)} FPS`;
+      $("hudVram").textContent = `${Math.round(meta.vram_mb || 0)} MB`;
+      $("hudGs").textContent = meta.num_gaussians ? `${(meta.num_gaussians / 1000).toFixed(0)}k` : "--";
+      const spp = meta.spp || 16;
+      const maxSpp = meta.max_spp || 128;
+      $("hudSpp").textContent = `${spp}`;
+      const pct = Math.min(100, Math.round((spp / maxSpp) * 100));
+      $("refineFill").style.width = `${pct}%`;
+      $("refineTxt").textContent = meta.split_mode === "split"
+        ? `Split 2-pass (${Number(meta.cuda_ms || 0).toFixed(1)} ms)`
+        : (meta.progressive_done ? `Converged ${spp} spp ✓` : `Refining ${spp} → ${maxSpp} spp`);
+
+      inFlight = false;
+      if (pendingRender) {
+        pendingRender = false;
+        sendWsRender(false);
+      } else if (!meta.progressive_done && state.progressive && !previewPlaying) {
+        if (pendingRefine) {
+          pendingRefine = false;
+          sendWsRender(true);
+        } else {
+          scheduleRefine();
+        }
+      }
+    };
+  }
+
+  let reticleTimeout = null;
+  function showReticle(u, v, distU) {
+    const imgR = getContainedImageRect();
+    const wrap = $("viewportWrap").getBoundingClientRect();
+    const x = (imgR.left - wrap.left) + u * imgR.width;
+    const y = (imgR.top - wrap.top) + v * imgR.height;
+    const el = $("focusReticle");
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    $("focusReticleLbl").textContent = `z = ${distU.toFixed(2)} u`;
+    el.classList.add("show");
+    clearTimeout(reticleTimeout);
+    reticleTimeout = setTimeout(() => el.classList.remove("show"), 1800);
+  }
+
+  function applySceneSummary(sc) {
+    if (!sc) return;
+    state.scene_id = sc.scene_id;
+    focusMin = Math.max(0.08, sc.focus_min || 0.25);
+    focusMax = Math.max(focusMin + 1.0, sc.focus_max || 25.0);
+    state.focus_dist = sc.default_focus_dist || 2.0;
+    state.exposure = sc.default_exposure || 1.0;
+    if (sc.default_lens) state.lens_preset = sc.default_lens;
+    const card = lenses.find((c) => c.id === state.lens_preset);
+    if (card) {
+      state.focal_mm = card.focal_mm;
+      state.f_number = card.default_f;
+      state.iris_blades = card.default_blades;
+    }
+    $("sceneSelect").value = sc.scene_id;
+    $("sceneTag").textContent = sc.num_gaussians ? `${(sc.num_gaussians / 1000).toFixed(0)}k 3DGS` : sc.scene_id;
+    syncUiFromState();
+  }
+
+  // Pointer Orbit + Pan + Letterbox-Corrected Click-to-Focus + Wheel Dolly
+  let dragging = false, downX = 0, downY = 0, lastX = 0, lastY = 0, shiftDrag = false;
+  canvas.addEventListener("pointerdown", (e) => {
+    dragging = true; downX = lastX = e.clientX; downY = lastY = e.clientY;
+    shiftDrag = e.shiftKey || e.button === 2;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    if (shiftDrag) {
+      state.pan_x += dx * 0.002;
+      state.pan_y += dy * 0.002;
+    } else {
+      state.yaw_deg += dx * 0.28;
+      state.pitch_deg = Math.max(-80, Math.min(80, state.pitch_deg + dy * 0.22));
+    }
+    requestRender();
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    if (!dragging) return;
+    dragging = false;
+    const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+    if (moved < 5 && ws && ws.readyState === WebSocket.OPEN) {
+      const imgR = getContainedImageRect();
+      if (e.clientX >= imgR.left && e.clientX <= imgR.left + imgR.width &&
+          e.clientY >= imgR.top && e.clientY <= imgR.top + imgR.height) {
+        const u = Math.max(0, Math.min(1, (e.clientX - imgR.left) / imgR.width));
+        const v = Math.max(0, Math.min(1, (e.clientY - imgR.top) / imgR.height));
+        inFlight = true;
+        ws.send(JSON.stringify({ type: "focus_pick", u, v, state }));
+      }
+    } else {
+      scheduleRefine();
+    }
+  });
+  canvas.addEventListener("dblclick", () => {
+    state.yaw_deg = 0; state.pitch_deg = 0; state.dolly = 1.0; state.pan_x = 0; state.pan_y = 0;
+    requestRender(); scheduleRefine();
+  });
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    state.dolly = Math.max(0.25, Math.min(4.0, state.dolly * Math.exp(e.deltaY * 0.001)));
+    requestRender(); scheduleRefine();
+  }, { passive: false });
+
+  // Split Curtain Drag (letterbox-accurate)
+  let splitDrag = false;
+  $("splitLine").addEventListener("pointerdown", (e) => {
+    splitDrag = true;
+    $("splitLine").setPointerCapture(e.pointerId);
+    e.stopPropagation();
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!splitDrag) return;
+    const imgR = getContainedImageRect();
+    state.split_pos = Math.max(0.04, Math.min(0.96, (e.clientX - imgR.left) / Math.max(imgR.width, 1)));
+    updateSplitLinePosition();
+    requestRender();
+  });
+  window.addEventListener("pointerup", () => {
+    if (splitDrag) { splitDrag = false; scheduleRefine(); }
+  });
+  window.addEventListener("resize", updateSplitLinePosition);
+
+  // Wire Controls
+  $("viewModeGroup").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    state.split_mode = b.dataset.mode;
+    syncUiFromState(); requestRender(); scheduleRefine();
+  });
+  $("tierGroup").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    state.tier = b.dataset.tier;
+    $("expTier").value = state.tier;
+    syncUiFromState(); requestRender(); scheduleRefine();
+  });
+  $("irisGroup").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    state.iris_blades = Number(b.dataset.blades);
+    syncUiFromState(); requestRender(); scheduleRefine();
+  });
+  $("tmGroup").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    state.tonemap = b.dataset.tm;
+    syncUiFromState(); requestRender(); scheduleRefine();
+  });
+  $("splitLeft").onchange = (e) => { state.split_left = e.target.value; requestRender(); };
+  $("splitRight").onchange = (e) => { state.split_right = e.target.value; requestRender(); };
+  $("slFnum").oninput = (e) => { state.f_number = sliderToF(Number(e.target.value)); syncUiFromState(); requestRender(); };
+  $("slFnum").onchange = () => scheduleRefine();
+  $("slFocus").oninput = (e) => { state.focus_dist = sliderToFocus(Number(e.target.value)); syncUiFromState(); requestRender(); };
+  $("slFocus").onchange = () => scheduleRefine();
+  $("slFocal").oninput = (e) => { state.focal_mm = Number(e.target.value); syncUiFromState(); requestRender(); };
+  $("slFocal").onchange = () => scheduleRefine();
+  $("slExp").oninput = (e) => { state.exposure = Math.pow(2, Number(e.target.value)); syncUiFromState(); requestRender(); };
+  $("slExp").onchange = () => scheduleRefine();
+  $("chkProgressive").onchange = (e) => { state.progressive = e.target.checked; if (state.progressive) scheduleRefine(); };
+  $("resSelect").onchange = (e) => {
+    const [w, h] = e.target.value.split("x").map(Number);
+    state.width = w; state.height = h; requestRender(); scheduleRefine();
+  };
+  $("btnResetCam").onclick = () => {
+    state.yaw_deg = 0; state.pitch_deg = 0; state.dolly = 1.0; state.pan_x = 0; state.pan_y = 0;
+    requestRender(); scheduleRefine();
+  };
+  $("sceneSelect").onchange = (e) => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "load_scene", scene_id: e.target.value }));
+    }
+  };
+  $("btnLoadPly").onclick = () => {
+    const p = $("customPlyInput").value.trim();
+    if (!p || !ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: "load_scene", path: p }));
+  };
+
+  // Keyframe Timeline & Exact Backend-Matched Catmull-Rom Preview + Exporter
+  function renderKfChips() {
+    const box = $("kfChips");
+    if (!keyframes.length) {
+      box.innerHTML = `<span style="color:var(--txt2); font-size:11px;">Add 2+ camera/focus/lens keyframes to preview Catmull-Rom spline or export a 30–60 FPS H.264 MP4 reel.</span>`;
+      return;
+    }
+    box.innerHTML = "";
+    keyframes.forEach((kf, idx) => {
+      const chip = document.createElement("div");
+      chip.className = "kf-chip";
+      chip.innerHTML = `<span>KF${idx + 1} · ${Math.round(kf.focal_mm)}mm f/${kf.f_number.toFixed(1)} · z=${kf.focus_dist.toFixed(2)}u</span><span class="x" title="Delete">×</span>`;
+      chip.onclick = (e) => {
+        if (e.target.classList.contains("x")) {
+          keyframes.splice(idx, 1);
+          renderKfChips();
+          return;
+        }
+        Object.assign(state, kf);
+        syncUiFromState(); requestRender(); scheduleRefine();
+      };
+      box.appendChild(chip);
+    });
+  }
+  $("btnAddKf").onclick = () => {
+    keyframes.push({
+      yaw_deg: state.yaw_deg, pitch_deg: state.pitch_deg, dolly: state.dolly,
+      pan_x: state.pan_x, pan_y: state.pan_y, focal_mm: state.focal_mm,
+      focus_dist: state.focus_dist, f_number: state.f_number, exposure: state.exposure,
+      lens_preset: state.lens_preset, iris_blades: state.iris_blades,
+      split_mode: state.split_mode, split_left: state.split_left, split_right: state.split_right, split_pos: state.split_pos,
+    });
+    renderKfChips();
+  };
+  $("btnClearKf").onclick = () => { keyframes = []; renderKfChips(); };
+
+  $("btnPreview").onclick = async () => {
+    if (keyframes.length < 2) { $("expStatus").textContent = "Add ≥2 keyframes"; return; }
+    if (previewPlaying) { previewPlaying = false; $("btnPreview").textContent = "▶ Preview Spline"; return; }
+    previewPlaying = true;
+    $("btnPreview").textContent = "■ Stop";
+    try {
+      const resp = await fetch("/api/preview_spline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({ keyframes, num_frames: 75, easing: "smoothstep" }),
+      });
+      const data = await resp.json();
+      const frames = data.frames || [];
+      for (let i = 0; i < frames.length && previewPlaying; i++) {
+        Object.assign(state, frames[i]);
+        syncUiFromState(); requestRender();
+        await new Promise((r) => setTimeout(r, 33));
+      }
+    } catch (err) {
+      $("expStatus").textContent = `Preview err: ${err}`;
+    }
+    previewPlaying = false;
+    $("btnPreview").textContent = "▶ Preview Spline";
+    scheduleRefine();
+  };
+
+  $("btnExport").onclick = async () => {
+    if (keyframes.length < 2) { $("expStatus").textContent = "Need ≥2 keyframes"; return; }
+    const [w, h] = $("expRes").value.split("x").map(Number);
+    $("expDl").style.display = "none";
+    $("expTrack").style.display = "block";
+    $("expFill").style.width = "2%";
+    $("expStatus").textContent = "Queuing export...";
+    const resp = await fetch("/api/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders },
+      body: JSON.stringify({
+        scene_id: state.scene_id,
+        keyframes,
+        duration_s: Number($("expDur").value) || 5,
+        fps: Number($("expFps").value) || 60,
+        width: w, height: h,
+        tier: $("expTier").value,  // respects user's explicit choice (Eco stays Eco!)
+        tonemap: state.tonemap,
+      }),
+    });
+    const job = await resp.json();
+    if (!resp.ok) { $("expStatus").textContent = job.error || "Export failed"; return; }
+    const poll = setInterval(async () => {
+      const sr = await fetch(`/api/export/${job.job_id}`, { headers: authHeaders });
+      const st = await sr.json();
+      $("expFill").style.width = `${Math.round((st.progress || 0) * 100)}%`;
+      $("expStatus").textContent = st.status === "done"
+        ? `Done ${st.total_frames}f (${st.elapsed_s}s)`
+        : st.status === "error" ? `Error: ${st.error}` : `${st.status}: ${st.frame}/${st.total_frames}f`;
+      if (st.status === "done") {
+        clearInterval(poll);
+        const dlUrl = urlToken ? `${st.url}?token=${encodeURIComponent(urlToken)}` : st.url;
+        $("expDl").href = dlUrl;
+        $("expDl").style.display = "inline-block";
+      } else if (st.status === "error") {
+        clearInterval(poll);
+      }
+    }, 400);
+  };
+
+  async function init() {
+    const stops = [1.4, 1.8, 2.0, 2.8, 4.0, 8.0, 16];
+    const fp = $("fstopPills");
+    stops.forEach((f) => {
+      const b = document.createElement("button");
+      b.className = "f-pill"; b.dataset.f = f; b.textContent = `${f}`;
+      b.onclick = () => { state.f_number = f; syncUiFromState(); requestRender(); scheduleRefine(); };
+      fp.appendChild(b);
+    });
+
+    const info = await (await fetch("/api/info", { headers: authHeaders })).json();
+    $("gpuName").textContent = `${info.gpu.name} (${(info.gpu.total_vram_mb / 1024).toFixed(1)} GiB)`;
+    state.tier = info.default_tier || "balanced";
+    $("expTier").value = state.tier;
+    if (info.allow_custom_paths) $("customPathRow").style.display = "flex";
+    lenses = info.lenses || [];
+
+    const sel = $("sceneSelect");
+    (info.scenes || []).forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s.id; opt.textContent = `${s.name} [${s.tag}]`;
+      sel.appendChild(opt);
+    });
+
+    const grid = $("lensGrid");
+    lenses.forEach((c) => {
+      const el = document.createElement("button");
+      el.className = "lens-card"; el.dataset.id = c.id; el.style.borderLeftColor = c.accent;
+      el.innerHTML = `<div class="lc-top"><span class="lc-name">${c.short}</span></div><div class="lc-tag">${c.tag} · ${c.focal_mm}mm</div>`;
+      el.onclick = () => {
+        state.lens_preset = c.id;
+        state.focal_mm = c.focal_mm;
+        state.f_number = c.default_f;
+        state.iris_blades = c.default_blades;
+        syncUiFromState(); requestRender(); scheduleRefine();
+      };
+      grid.appendChild(el);
+    });
+
+    applySceneSummary(info.active_scene);
+    connectWs();
+  }
+  init();
+})();
+</script>
+</body>
+</html>
