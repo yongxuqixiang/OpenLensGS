@@ -9,8 +9,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](pyproject.toml)
 [![PyTorch CUDA](https://img.shields.io/badge/PyTorch-CUDA%20FastPolyLens--v3-ee4c2c.svg)](openlens_gs/)
+[![Live WebGL2 Demo](https://img.shields.io/badge/在线体验-WebGL2%20浏览器版-059669.svg)](https://yongxuqixiang.github.io/OpenLensGS/)
 
-[English](README.md) · [简体中文](README_CN.md)
+[English](README.md) · [简体中文](README_CN.md) · [**▶ 打开网页即玩（WebGL2 零安装）**](https://yongxuqixiang.github.io/OpenLensGS/)
+
+> **新增 — 浏览器零安装在线版（[`docs/`](docs/)）**：无需安装 Python 或 CUDA，直接在本地浏览器用你的显卡（支持 Mac / 核显 / A 卡 / N 卡）实时切换 8 支物理镜头、点击对焦、拖动 `2.5D` vs `真 3D` 分屏卷帘，并支持**直接拖入本地 `.ply` / `.splat` 文件**（100% 前端本地解析，绝不上传服务器）。
 
 <br/>
 

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenLensGS — Live Browser WebGL2 3D Physical Lens Simulator</title>
+  <meta name="description" content="Pure-browser WebGL2 real-time multi-element physical camera lens simulator for 3D Gaussian Splatting. Runs 100% on your GPU with zero server." />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+<div class="app">
+  <!-- TOP BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <h1>OpenLensGS</h1>
+      <span class="sub">WebGL2 · Client-Side GPU · Zero Server</span>
+    </div>
+
+    <div class="top-center">
+      <div class="pill-group" id="tierGroup" title="Optical sampling quality tier">
+        <button class="pill-btn" data-tier="fast">Fast</button>
+        <button class="pill-btn active" data-tier="balanced">Balanced</button>
+        <button class="pill-btn" data-tier="cinema">Cinema</button>
+      </div>
+      <button class="btn" id="btnSplit" title="Toggle 2.5D vs True 3D split curtain (Space)">⇄ Split Compare</button>
+      <button class="btn" id="btnSnapshot" title="Save current frame as PNG">📷 PNG</button>
+    </div>
+
+    <div class="top-right">
+      <span class="gpu-badge" id="gpuBadge" title="Active WebGL2 GPU renderer">
+        <span class="gpu-led" id="gpuLed"></span>
+        <span id="gpuText">Initializing WebGL2…</span>
+      </span>
+      <a class="btn" href="https://github.com/yongxuqixiang/OpenLensGS" target="_blank" rel="noopener">★ GitHub</a>
+    </div>
+  </header>
+
+  <!-- VIEWPORT -->
+  <main class="viewport-wrap" id="viewportWrap">
+    <canvas id="glCanvas" width="960" height="540"></canvas>
+
+    <!-- Telemetry HUD -->
+    <div class="hud-tl">
+      <div class="hud-bar">
+        <div class="hud-kv"><span class="hud-k">FPS</span><span class="hud-v ok" id="hudFps">--</span></div>
+        <div class="hud-kv"><span class="hud-k">MS</span><span class="hud-v" id="hudMs">--</span></div>
+        <div class="hud-kv"><span class="hud-k">GS</span><span class="hud-v" id="hudGs">--</span></div>
+        <div class="hud-kv"><span class="hud-k">Lens</span><span class="hud-v hi" id="hudLens">50mm f/1.8</span></div>
+        <div class="hud-kv"><span class="hud-k">Focus</span><span class="hud-v" id="hudFocus">2.40 u</span></div>
+      </div>
+      <div class="refine-pill">
+        <span id="refineLbl">SPP 24 / 96</span>
+        <div class="refine-bar"><div class="refine-fill" id="refineFill"></div></div>
+      </div>
+    </div>
+
+    <!-- Split Curtain Overlay -->
+    <div class="split-overlay" id="splitOverlay">
+      <div class="split-line" id="splitLine" style="left: 50%">
+        <div class="split-knob">⇄</div>
+      </div>
+      <div class="split-tag left">
+        <label>Left</label>
+        <select id="splitLeft">
+          <option value="0">Pinhole 3DGS</option>
+          <option value="1" selected>2.5D Depth-Blur</option>
+          <option value="2">OpenLensGS 3D</option>
+        </select>
+      </div>
+      <div class="split-tag right">
+        <label>Right</label>
+        <select id="splitRight">
+          <option value="0">Pinhole 3DGS</option>
+          <option value="1">2.5D Depth-Blur</option>
+          <option value="2" selected>OpenLensGS 3D</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Click-to-Focus Reticle -->
+    <div class="focus-reticle" id="focusReticle">
+      <svg viewBox="0 0 46 46" width="46" height="46">
+        <circle cx="23" cy="23" r="18" fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="6 4"/>
+        <line x1="23" y1="2" x2="23" y2="11" stroke="#38bdf8" stroke-width="1.5"/>
+        <line x1="23" y1="35" x2="23" y2="44" stroke="#38bdf8" stroke-width="1.5"/>
+        <line x1="2" y1="23" x2="11" y2="23" stroke="#38bdf8" stroke-width="1.5"/>
+        <line x1="35" y1="23" x2="44" y2="23" stroke="#38bdf8" stroke-width="1.5"/>
+        <circle cx="23" cy="23" r="2.2" fill="#38bdf8"/>
+      </svg>
+      <div class="focus-reticle-lbl" id="focusReticleLbl">z = 2.40 u</div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div class="overlay-msg" id="loadOverlay">
+      <div class="spinner"></div>
+      <div id="loadTitle" style="font-size:13.5px; font-weight:700;">Loading scene…</div>
+      <div class="load-bar"><div class="load-fill" id="loadFill"></div></div>
+      <div id="loadSub" style="font-family:var(--mono); font-size:10.5px; color:var(--txt1);"></div>
+    </div>
+
+    <!-- Drag & Drop Overlay -->
+    <div class="overlay-msg" id="dropOverlay">
+      <div class="drop-ring">
+        <div style="font-size:16px; font-weight:700; color:var(--brass); margin-bottom:6px;">Drop your .ply or .splat file</div>
+        <div style="font-size:11.5px; color:var(--txt1);">Parsed 100% locally in your browser — never uploaded to any server.</div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+    <div class="hint-bl">Drag: Orbit · Shift+Drag: Pan · Wheel: Dolly · Click: Rack-Focus · Drop .ply/.splat · R: Reset · Space: Split · 1–8: Lens</div>
+  </main>
+
+  <!-- RIGHT DARKROOM SIDEBAR -->
+  <aside class="sidebar">
+    <!-- Scene Selector -->
+    <section class="section">
+      <div class="sec-hdr">
+        <span>3DGS Scene</span>
+        <span id="sceneMeta" style="color:var(--brass); font-family:var(--mono);">Instant HDR</span>
+      </div>
+      <select class="ctrl" id="sceneSelect">
+        <option value="optical_bench">Optical Bokeh Bench (Instant HDR · 18k)</option>
+      </select>
+      <div class="row">
+        <input type="file" id="fileInput" accept=".ply,.splat" style="display:none;" />
+        <button class="btn" id="btnUpload" style="flex:1; justify-content:center;">📂 Open Local .ply / .splat</button>
+        <button class="btn" id="btnResetCam" title="Reset camera view (R)">↺ Reset</button>
+      </div>
+    </section>
+
+    <!-- 8 Optical Presets -->
+    <section class="section">
+      <div class="sec-hdr">
+        <span>8 Optical Lens Presets</span>
+        <span id="lensTag" style="color:var(--txt2)">Zero Refit</span>
+      </div>
+      <div class="lens-grid" id="lensGrid"></div>
+      <div class="lens-desc" id="lensDesc">Select an optical preset to switch glass & bokeh signature live.</div>
+    </section>
+
+    <!-- Optical Barrel Controls -->
+    <section class="section">
+      <div class="sec-hdr">
+        <span>Optical Barrel Controls</span>
+        <span id="opticsReadout" style="color:var(--brass); font-family:var(--mono);">50mm f/1.8</span>
+      </div>
+
+      <div class="optics-head">
+        <div class="iris-box">
+          <svg id="irisSvg" viewBox="-50 -50 100 100" width="58" height="58"></svg>
+        </div>
+        <div style="flex:1; display:flex; flex-direction:column; gap:6px;">
+          <div class="slider-row">
+            <div class="slider-lbl"><span>Aperture (f-stop)</span><span class="slider-val" id="valFnum">f/1.8</span></div>
+            <input type="range" id="slFnum" min="0" max="1" step="0.002" value="0.2" />
+          </div>
+          <div class="fstop-pills" id="fstopPills"></div>
+        </div>
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-lbl"><span>Focus Depth (scene units)</span><span class="slider-val" id="valFocus">2.40 u</span></div>
+        <input type="range" id="slFocus" min="0" max="1" step="0.001" value="0.45" />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-lbl"><span>Focal Length (Focus Breathing)</span><span class="slider-val" id="valFocal">50 mm</span></div>
+        <input type="range" id="slFocal" min="24" max="200" step="1" value="50" />
+      </div>
+
+      <div class="row" style="justify-content:space-between;">
+        <span style="color:var(--txt1); font-size:11px;">Iris Blades</span>
+        <div class="pill-group" id="irisGroup">
+          <button class="pill-btn active" data-blades="0">Circ</button>
+          <button class="pill-btn" data-blades="5">5</button>
+          <button class="pill-btn" data-blades="6">6</button>
+          <button class="pill-btn" data-blades="7">7</button>
+          <button class="pill-btn" data-blades="9">9</button>
+        </div>
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-lbl"><span>Exposure (EV)</span><span class="slider-val" id="valExp">0.0 EV</span></div>
+        <input type="range" id="slExp" min="-2.5" max="2.5" step="0.05" value="0" />
+      </div>
+
+      <div class="row" style="justify-content:space-between;">
+        <span style="color:var(--txt1); font-size:11px;">Tone-Map</span>
+        <div class="pill-group" id="tmGroup">
+          <button class="pill-btn active" data-tm="aces">ACES</button>
+          <button class="pill-btn" data-tm="reinhard">Reinhard</button>
+          <button class="pill-btn" data-tm="linear">Linear</button>
+        </div>
+      </div>
+
+      <div class="row" style="justify-content:space-between;">
+        <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:var(--txt1); font-size:11px;">
+          <input type="checkbox" id="chkRefine" checked style="accent-color:var(--brass);" />
+          Auto-Refine on Idle
+        </label>
+        <select id="resSelect" class="ctrl" style="width:auto; padding:3px 6px; font-size:11px;">
+          <option value="854x480">480p Fast</option>
+          <option value="960x540" selected>540p Live</option>
+          <option value="1280x720">720p HD</option>
+        </select>
+      </div>
+    </section>
+
+    <div class="note-box">
+      Runs 100% locally via <b>WebGL2</b> depth-stratified 3DGS + Hamilton-Seidel 5th-order ray-field LUTs.
+      For 5M+ Gaussian HDR scenes &amp; 60 FPS MP4 export, use the
+      <a href="https://github.com/yongxuqixiang/OpenLensGS" target="_blank" rel="noopener">CUDA desktop studio</a>.
+    </div>
+  </aside>
+</div>
+
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>

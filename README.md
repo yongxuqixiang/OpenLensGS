@@ -9,8 +9,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](pyproject.toml)
 [![PyTorch CUDA](https://img.shields.io/badge/PyTorch-CUDA%20FastPolyLens--v3-ee4c2c.svg)](openlens_gs/)
+[![Live WebGL2 Demo](https://img.shields.io/badge/Live%20Demo-WebGL2%20Browser-059669.svg)](https://yongxuqixiang.github.io/OpenLensGS/)
 
-[English](README.md) · [简体中文](README_CN.md)
+[English](README.md) · [简体中文](README_CN.md) · [**▶ Try Live in Browser (WebGL2, Zero Install)**](https://yongxuqixiang.github.io/OpenLensGS/)
+
+> **New — Zero-Install Browser Edition ([`docs/`](docs/))**: Try all 8 physical camera lenses, progressive Bokeh refinement, Click-to-Focus depth probing, `2.5D` vs. `True 3D` split curtain, and **drag-and-drop your own `.ply` / `.splat` files** directly on your local GPU (Mac, Intel/AMD, NVIDIA) — 100% client-side, zero server!
 
 <br/>
 

@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "format": "splat32",
+  "scenes": [
+    {
+      "id": "garden",
+      "title": "Mip-NeRF 360 \u00b7 Garden",
+      "subtitle": "Real Outdoor 3DGS (120k pruned)",
+      "file": "garden_120k.splat",
+      "num_splats": 120000,
+      "source_splats": 3898645,
+      "size_mb": 3.66,
+      "is_linear_hdr": false,
+      "default_lens": "canon_ef50_f18",
+      "default_f_number": 1.8,
+      "focal_mm": 28.0,
+      "eye": [
+        0.3251,
+        2.9958,
+        -3.2254
+      ],
+      "target": [
+        0.3041,
+        1.6014,
+        1.3664
+      ],
+      "up": [
+        0.0106,
+        -0.9568,
+        -0.2905
+      ],
+      "orbit_radius": 4.7989,
+      "default_focus_depth": 4.2935,
+      "focus_min": 1.1257,
+      "focus_max": 16.0521,
+      "scene_to_mm": 341.3,
+      "exposure": 1.0
+    },
+    {
+      "id": "bonsai",
+      "title": "Mip-NeRF 360 \u00b7 Bonsai",
+      "subtitle": "Real Indoor 3DGS (120k pruned)",
+      "file": "bonsai_120k.splat",
+      "num_splats": 120000,
+      "source_splats": 953962,
+      "size_mb": 3.66,
+      "is_linear_hdr": false,
+      "default_lens": "canon_ef85_f18",
+      "default_f_number": 1.8,
+      "focal_mm": 37.2,
+      "eye": [
+        -3.7212,
+        1.9831,
+        -0.2942
+      ],
+      "target": [
+        0.2146,
+        1.3895,
+        1.9999
+      ],
+      "up": [
+        0.2393,
+        -0.7581,
+        -0.6067
+      ],
+      "orbit_radius": 4.5941,
+      "default_focus_depth": 4.5031,
+      "focus_min": 0.8335,
+      "focus_max": 14.0157,
+      "scene_to_mm": 444.96,
+      "exposure": 1.0
+    }
+  ]
+}
